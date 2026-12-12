@@ -1,0 +1,19 @@
+AGENTS.md
+*decision-notes.instructions.md
+
+docs/assignment.md
+
+PROMPTS.md
+PROMPTS.sub.md
+SPEC.sub.md
+
+README.sub.md
+docs/*.sub.md
+# docs can include e.g., architecture.md, pipeline-reference.md
+
+__pycache__/
+.venv/
+*.pyc
+.DS_Store
+.env
+outputs/run_*/
