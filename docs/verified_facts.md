@@ -84,6 +84,8 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Client over Streamable HTTP | `from mcp import Client`; `async with Client("http://localhost:8000/mcp") as client:` then `await client.list_tools()` (returns `ListToolsResult`, `.tools[i].name/.description/.input_schema`) and `await client.call_tool(name, arguments=None, read_timeout_seconds=None, ...) -> CallToolResult`. Lower level: `mcp.client.streamable_http.streamable_http_client(url, *, http_client: httpx2.AsyncClient \| None = None, ...)`. | `SP/mcp/client/client.py:267,756,951`; `streamable_http.py:713`; https://py.sdk.modelcontextprotocol.io/v2/client/transports/ |
 | HTTP library | The MCP client uses `httpx2`, not `httpx`. | `streamable_http.py:12`; METADATA `Requires-Dist: httpx2>=2.10.0` |
 | Run over a real HTTP socket end to end | Works; see B.1. | — |
+| Tool description source | `Tool.from_function`: `func_doc = description or fn.__doc__ or ""` (the docstring is used as is, not dedented). Stage 5 passes `description=` explicitly. | `SP/mcp/server/mcpserver/tools/base.py:85` |
+| Sync tools run on a worker thread | `FuncMetadata.call_fn`: async tools are awaited; sync tools run via `anyio.to_thread.run_sync(...)`, so a slow sync tool does not block the event loop. | `SP/mcp/server/mcpserver/utilities/func_metadata.py:150-164` |
 
 ### A.4 fastapi 0.168.0 / starlette 1.10.0
 
@@ -95,6 +97,16 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Mounted apps' lifespans do not run | `Router.lifespan` enters only its own `lifespan_context`; `class Mount` has no lifespan handling (0 matches). Docs: "A mounted sub-application has its own lifespan. Starting the main application runs only the main application's lifespan." | `SP/starlette/routing.py:652-677`; https://fastapi.tiangolo.com/advanced/lifespan/ |
 | Combining lifespans | Enter the MCP session manager inside the FastAPI lifespan: `async with mcp_server.session_manager.run(): yield`. The docs pattern for two MCP servers uses one `AsyncExitStack`. Run end to end: see B.1. | docs run/asgi; facts above |
 | Lifespan dependencies | `Depends(dependency, *, use_cache=True, scope: Literal['function','request','lifespan'] \| None = None, max_concurrency=None)`; `scope="lifespan"` runs once at startup, cleanup at shutdown. FastAPI merges these with `lifespan=` via `_merge_lifespan_context`. Not needed for this project. | `inspect.signature(fastapi.Depends)`; `applications.py:1021`; `SP/fastapi/routing.py:254` |
+| Routers | `APIRouter()` with `@router.get/post(path)`; `FastAPI.include_router(router, *, prefix='', ...)`. Routes included before `app.mount("/", ...)` are served by FastAPI (stage 5 tests). | `inspect.signature(FastAPI.include_router)`; `tests/test_rest.py`, `tests/test_mcp.py` |
+| Malformed request handler | `FastAPI.add_exception_handler(exc_class_or_status_code, handler)`. Bad JSON, a missing field, a wrong body type or a non-integer query parameter raise `fastapi.exceptions.RequestValidationError` (`exc.errors()` items have `loc`, `msg`); the default handler answers 422 (`SP/fastapi/exception_handlers.py:20-26`). Stage 5 registers its own handler that answers 400. | `inspect.signature`; stage 5 smoke command (Stage report) |
+| `JSONResponse` | `JSONResponse(content, status_code=200, headers=None, media_type=None, background=None)` | `inspect.signature(JSONResponse.__init__)` |
+| In-process test client | `fastapi.testclient.TestClient(app, base_url='http://testserver', ...)`; used as `with TestClient(app) as client:` it runs the app lifespan (log shows `StreamableHTTP session manager started` / `shutting down`). Uses `httpx`. | `inspect.signature(TestClient.__init__)`; stage 5 smoke command |
+
+### A.6 uvicorn 0.56.0
+
+| Fact | Detail | Proof |
+| --- | --- | --- |
+| Server in a background thread | `uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=..., log_level=...))`; `server.run()` in a thread; poll `server.started`; stop with `server.should_exit = True`. Signal handlers are installed only in the main thread (`capture_signals`). Used by `tests/test_mcp.py`. | `inspect.signature(uvicorn.Config.__init__)`; `SP/uvicorn/server.py:72-73,205,329-333` |
 
 ### A.5 pandas 3.1.2 / pytest 9.2.0 (used by `tests/test_fixture.py`)
 
@@ -111,9 +123,9 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Issue | Detail | Needed in |
 | --- | --- | --- |
 | Generator must not reach the image (G6) | `scripts/generate_fixture.py` shows how the seed data was built. SPEC 1 and `.dockerignore` now exclude it; stage 6 must still confirm it is absent from the image file list. | stage 6 |
-| Error codes from `data_service` (now listed in SPEC 3.4) | `data_service` adds `INVALID_ARGUMENT` (bad `sql`/`limit` type or range), `QUERY_TIMEOUT` (interrupted after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other `duckdb.Error`), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample returns `TABLE_NOT_ALLOWED` (same code as `sql_guard`). Stage 5 maps `TABLE_NOT_ALLOWED` from schema/sample to HTTP 404 (SPEC 3.4 `rest.py`). | stage 5 |
-| Sample `limit` out of range | `get_table_sample` returns `INVALID_ARGUMENT` for `limit` outside `1..SAMPLE_MAX_ROWS` instead of clamping it. | stage 5 |
-| One shared connection | `data_service` serializes all DuckDB calls with one `threading.Lock` (one connection, timeout via `interrupt()` on it). Concurrent requests wait for each other. | stage 5 |
+| Error codes from `data_service` (now listed in SPEC 3.4) | `data_service` adds `INVALID_ARGUMENT` (bad `sql`/`limit` type or range), `QUERY_TIMEOUT` (interrupted after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other `duckdb.Error`), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample returns `TABLE_NOT_ALLOWED` (same code as `sql_guard`). Stage 5 maps `TABLE_NOT_ALLOWED` from schema/sample to HTTP 404 (SPEC 3.4 `rest.py`). | resolved in stage 5 (`tests/test_rest.py::test_unknown_table_is_404`) |
+| Sample `limit` out of range | `get_table_sample` returns `INVALID_ARGUMENT` for `limit` outside `1..SAMPLE_MAX_ROWS` instead of clamping it. REST answers HTTP 200 with that body; a non-integer `limit` is a malformed request (HTTP 400). | resolved in stage 5 (`tests/test_rest.py`) |
+| One shared connection | `data_service` serializes all DuckDB calls with one `threading.Lock` (one connection, timeout via `interrupt()` on it). Concurrent requests wait for each other. Stage 5: REST routes and MCP tools are sync functions run on worker threads, so a waiting request blocks no event loop. Known limitation, not changed. | stage 7 (README) |
 | One query can exhaust memory | A valid `SELECT` such as `SELECT count(*) FROM unnest(range(2000000000))` passes the guard and grows until the kernel OOM killer kills the process (A.1 "Memory use of one large list"). Neither `QUERY_TIMEOUT_S` nor DuckDB `memory_limit` stops it. SPEC 3.6: set a container `mem_limit` and a restart policy so only the mock container dies. Value and behavior are **unknown** until verified: normal queries pass, the oversized query kills only the container, the container restarts. | stage 6 |
 
 ## Part B: runtime spike results (stage 2)

@@ -12,6 +12,7 @@ import threading
 from collections.abc import Callable
 from datetime import date, time
 from decimal import Decimal
+from time import perf_counter
 from typing import Any
 
 import duckdb
@@ -133,6 +134,27 @@ def _unknown_table(table: Any) -> dict[str, Any] | None:
         return None
     allowed = ", ".join(sorted(sql_guard.ALLOWED_TABLES))
     return _error(sql_guard.TABLE_NOT_ALLOWED, f"Unknown table {table!r}. Use one of: {allowed}")
+
+
+LOG_ARGS_MAX_CHARS = 200
+
+
+def logged_call(
+    interface: str, operation: str, func: Callable[..., dict[str, Any]], **kwargs: Any
+) -> dict[str, Any]:
+    """Call one operation and write one log line (SPEC 3.7); never logs result rows."""
+    start = perf_counter()
+    result = func(**kwargs)
+    status = "ok" if result.get("ok") else result["error"]["code"]
+    logger.info(
+        "interface=%s operation=%s status=%s duration_ms=%.1f args=%s",
+        interface,
+        operation,
+        status,
+        (perf_counter() - start) * 1000,
+        repr(kwargs)[:LOG_ARGS_MAX_CHARS],
+    )
+    return result
 
 
 @_never_raise
