@@ -17,6 +17,8 @@ services:
       - /tmp:size=64m
     # One query can exhaust memory (docs/verified_facts.md): kill only this container.
     mem_limit: 512m
+    # Equal to mem_limit: no swap on hosts that have it, so the kill comes at 512 MB.
+    memswap_limit: 512m
     restart: unless-stopped
     healthcheck:
       test:

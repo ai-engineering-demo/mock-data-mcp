@@ -234,7 +234,7 @@ Consistent with the status table: `json` is statically linked into this duckdb b
 
 | Fact | Result | Proof |
 | --- | --- | --- |
-| Image | `python:3.14-slim` base (Python 3.14.11 inside, host `.venv` is 3.14.4); the pinned `requirements.txt` installed, incl. test-only pandas/pytest/httpx | `docker compose build`; `docker compose exec mock python --version` |
+| Image | `python:3.14-slim` base (Python 3.14.11 inside, host `.venv` is 3.14.4); only the runtime `requirements.txt` installed (duckdb, sqlglot, fastapi, uvicorn, mcp); pandas/pytest/httpx live in `requirements-dev.txt` for the host `.venv` and are absent from the image. Image size 389 MB (614 MB when test tools were included); MCP check output identical to the larger image | `docker compose build`; `docker compose exec mock python --version`; `docker images`; `pip list` in the container |
 | Image content under `/app` | `app/*.py` (8 files), `data/seed/` (`.gitkeep`, 2 CSVs), `requirements.txt`. No `tests/`, `scripts/` (so no generator), `docs/` or `.env` | `docker compose exec mock find /app` |
 | `.dockerignore` patterns | `__pycache__/` matches only the context root, so it is written `**/__pycache__/` (same for `*.pyc`) | file list above has no `__pycache__` |
 | User | `uid=10001(appuser)` | `docker compose exec mock id` |
@@ -242,7 +242,7 @@ Consistent with the status table: `json` is statically linked into this duckdb b
 | Port | Published as `127.0.0.1:8000->8000/tcp` only | `docker compose ps`; `ss -tlnp` |
 | DNS-rebinding guard in Docker | Default guard kept; MCP client on the host using `http://127.0.0.1:8000/mcp` is accepted. Other Host values were not tried (**unknown**) | `scripts/mcp_client_check.py` |
 | MCP check | 4 tools; aggregate query `row_count: 8`; identical output before and after `docker compose restart` | `scripts/mcp_client_check.py` |
-| Memory limit | `mem_limit: 512m` gives cgroup `memory.max=536870912`, `memory.swap.max=536870912` (a host with swap could let the container swap that much before the kill) | `docker inspect`; `/sys/fs/cgroup` |
+| Memory limit | `mem_limit: 512m` plus `memswap_limit: 512m` gives cgroup `memory.max=536870912`, `memory.swap.max=0`: no swap even on a host that has it, so the kill comes at 512 MB. Without `memswap_limit`, `memory.swap.max` was 536870912. Re-run of the oversized query with this setting: `curl` exit 52 after 1 s, events `oom`, `die`, `start`, `healthy`, MCP check identical | `docker inspect`; `/sys/fs/cgroup`; `docker events` |
 | Normal memory use | 92 MiB (`docker stats`), peak 110 MB (`memory.peak`) after the aggregate query | same |
 | Oversized query | `POST /query` with `SELECT count(*) FROM unnest(range(2000000000))`: client gets `curl: (52) Empty reply from server`; kernel reports `Memory cgroup out of memory: Killed process ... (python)`, exit code 137 | `curl`; `journalctl -k`; `docker events` |
 | Restart after the kill | `restart: unless-stopped` restarts it with no compose command: `oom`, `die` (137), `start` 1 s later, `healthy` 5 s after that; the MCP check output is identical again | `docker events`; `docker inspect` (`RestartCount`) |

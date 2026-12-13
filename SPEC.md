@@ -39,7 +39,8 @@
 ```text
 final-sub/
 ├── SPEC.md  PROMPTS.md  README.md
-├── requirements.txt          # pinned
+├── requirements.txt          # pinned, runtime only (installed in the image)
+├── requirements-dev.txt      # -r requirements.txt + test/fixture tools (host only)
 ├── .env.example  .gitignore  .dockerignore
 ├── Dockerfile  docker-compose.yml
 ├── docs/
@@ -85,7 +86,7 @@ LOG_LEVEL=INFO
 ```
 `config.py`: read env once, validate types and ranges (port 1024–65535, positive ints), fail with a clear message. No other module reads env directly.
 
-`requirements.txt`: only what is used, pinned after stage 1. Expected: `duckdb`, `sqlglot`, `fastapi`, `uvicorn`, `mcp` (official Python SDK), `pandas` (fixture generator and tests only), `pytest`, `httpx`. Python 3.14. Add nothing else without asking.
+`requirements.txt`: only what the running service imports, pinned after stage 1: `duckdb`, `sqlglot`, `fastapi`, `uvicorn`, `mcp` (official Python SDK). The Docker image installs only this file. `requirements-dev.txt`: `-r requirements.txt` plus `pandas` (fixture generator and tests), `pytest`, `httpx`; installed in the host `.venv`, where tests run (the image has no `tests/`). Python 3.14. Add nothing else without asking.
 
 ## 3. Design
 
@@ -168,11 +169,11 @@ See `mcp_server.py`. Least privilege: no write, no file, no network tools. Error
 ### 3.6 Guards
 - Validation (sql_guard) + isolation (read-only connection, settings locked) + limits (rows, timeout).
 - Container: non-root user, port published on `127.0.0.1` only, `read_only: true` root filesystem with a tmpfs for the DuckDB temp dir if verified to work; otherwise document.
-- Container memory limit (`mem_limit`) and a restart policy, so one query that exhausts memory kills only the mock container, not other processes on the shared host (the timeout does not prevent it; `docs/verified_facts.md` open issues). Stage 6 picks the value and verifies: normal queries pass, an oversized query kills only the container, and it restarts.
+- Container memory limit (`mem_limit`) and a restart policy, so one query that exhausts memory kills only the mock container, not other processes on the shared host (the timeout does not prevent it; `docs/verified_facts.md` open issues). Verified in stage 6 (`docs/verified_facts.md` Part C): `mem_limit: 512m`, `memswap_limit: 512m` (no swap) and `restart: unless-stopped`; normal queries pass, an oversized query kills only the container, and it restarts.
 - Prompt-injection exposure: none inside this project (no model). Data values are returned as data.
 
 ### 3.7 Logging
-One log line per request/tool call: interface (rest/mcp), route or tool, status (ok/error code), duration ms. Never log result rows. SQL text may be logged truncated to 200 chars. Logs to stdout (docker logs).
+One log line per request/tool call: interface (rest/mcp), route or tool, status (ok/error code), duration ms. Never log result rows. SQL text may be logged truncated to 200 chars. Logs to stdout (docker logs). The line is written after the call returns, so a call whose process is killed (e.g. by the container memory limit) leaves no log line.
 
 ## 4. Prompts
 None. Tool descriptions in `mcp_server.py` are the only text an LLM will read; keep each under 80 words.
