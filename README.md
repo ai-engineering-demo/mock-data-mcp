@@ -1,0 +1,247 @@
+# Mock Data Platform (final-sub)
+
+## Purpose
+
+**What:** one Docker container that serves a small, fixed, synthetic e-commerce dataset (two tables, `products` and `sales`) through a read-only REST API and an MCP server. **Why:** the `final-main` project needs a data service it can investigate, without real data, credentials or a VPN. **Impact:** `final-main` reads the data only through the 4 MCP tools; the REST API is for smoke tests and manual debugging.
+
+Terms: **MCP** (Model Context Protocol) is a standard way for a program to list and call "tools" on a server. **Streamable HTTP** is the MCP transport that runs over normal HTTP. **DuckDB** is an embedded SQL database (no separate database server).
+
+Flow, in order:
+
+1. On start, [app/db.py](app/db.py) builds a DuckDB file from [data/seed/](data/seed/) and reopens it read-only.
+2. A request arrives over REST ([app/rest.py](app/rest.py)) or MCP ([app/mcp_server.py](app/mcp_server.py)).
+3. Both call the same functions in [app/data_service.py](app/data_service.py). SQL text is first checked by [app/sql_guard.py](app/sql_guard.py).
+4. The result, or a structured error, is returned and one log line is written.
+
+The meaning of every table and column, and the revenue formulas, are in the [data dictionary](docs/data_dictionary.md). The design is in [SPEC.md](SPEC.md); verified library and container behavior is in [docs/verified_facts.md](docs/verified_facts.md).
+
+## Prerequisites
+
+| Needed for | Requirement |
+| --- | --- |
+| Running the service | Docker with Docker Compose. The image installs only [requirements.txt](requirements.txt). |
+| Tests and the MCP check script | Python 3.14 on the host and a `.venv` with [requirements-dev.txt](requirements-dev.txt) (runtime packages plus pandas, pytest, httpx). |
+
+No API key, LLM or VPN is needed. Building the image and installing packages download from the internet; the running service makes no calls to outside services.
+
+```bash
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+## Start and stop
+
+```bash
+docker compose up -d --build   # build the image and start the service
+docker compose ps              # wait until STATUS shows "healthy"
+curl -s http://127.0.0.1:8000/health
+docker compose logs --tail 20  # one line per request or tool call
+docker compose restart         # rebuilds the database from the same CSV files
+docker compose down            # stop and remove the container
+```
+
+Output of the health call: `{"status":"ok"}`.
+
+Settings are optional. Defaults are listed in [.env.example](.env.example); to change one, copy it to `.env` or set the variable in the shell.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MOCK_PORT` | 8000 | Port, published on `127.0.0.1` only (1024–65535) |
+| `MAX_ROWS` | 500 | Most rows one query returns |
+| `SAMPLE_MAX_ROWS` | 20 | Highest sample `limit` |
+| `QUERY_TIMEOUT_S` | 5 | Seconds before a query is interrupted |
+| `LOG_LEVEL` | INFO | Log level |
+
+If port 8000 is taken, use for example `MOCK_PORT=8001 docker compose up -d` and replace `8000` in the URLs below.
+
+## MCP URL for final-main
+
+```text
+http://127.0.0.1:8000/mcp
+```
+
+Transport: Streamable HTTP, no authentication. This was verified from a client on the same host. Access from another container or another machine was not tested; the port is published on the host loopback address only.
+
+| MCP tool | Arguments | REST route | Returns |
+| --- | --- | --- | --- |
+| `list_tables` | none | `GET /tables` | Table names and descriptions |
+| `get_table_schema` | `table` | `GET /tables/{table}/schema` | Columns, types, descriptions, row count |
+| `get_table_sample` | `table`, `limit` (default 5) | `GET /tables/{table}/sample?limit=n` | First rows of a table |
+| `execute_readonly_query` | `sql` | `POST /query` | Rows of one read-only query |
+| — | — | `GET /health` | Readiness |
+
+### Result fields
+
+| Field | Meaning | How it is computed | Example |
+| --- | --- | --- | --- |
+| `ok` | The call succeeded | `false` whenever `error` is present | `true` |
+| `columns` | Column names | From the DuckDB result | `["category", "product_count"]` |
+| `rows` | Rows as lists, in `columns` order | Dates as `YYYY-MM-DD` text, decimals as numbers | `[["Electronics", 3]]` |
+| `row_count` (query, sample) | Number of rows **returned** | `min(rows the query produces, row cap)`; the cap is `MAX_ROWS`, or `limit` for a sample | 4 categories → `4` |
+| `row_count` (schema) | Number of rows in the table | `count(*)` | `289` for `sales` |
+| `truncated` | More rows exist than were returned | The service reads up to cap + 1 rows; `true` if the extra row exists | sample of 3 from 12 products → `true` |
+
+Failures are `{"ok": false, "error": {"code": ..., "message": ...}}`.
+
+## REST examples
+
+Outputs below are from a fresh clone of this repository.
+
+List the tables:
+
+```bash
+curl -s http://127.0.0.1:8000/tables
+```
+
+```json
+{"ok":true,"tables":[{"name":"products","description":"One row per product: identifier, name and category."},{"name":"sales","description":"One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."}]}
+```
+
+Table schema (output shortened at `…`):
+
+```bash
+curl -s http://127.0.0.1:8000/tables/sales/schema
+```
+
+```json
+{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Identifier of the order line; intended to be unique"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
+```
+
+Sample rows:
+
+```bash
+curl -s "http://127.0.0.1:8000/tables/products/sample?limit=3"
+```
+
+```json
+{"ok":true,"columns":["product_id","product_name","category"],"rows":[["P01","Wireless Mouse","Electronics"],["P02","Bluetooth Speaker","Electronics"],["P03","USB-C Hub","Electronics"]],"row_count":3,"truncated":true}
+```
+
+Aggregate query:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
+  -d '{"sql": "SELECT category, count(*) AS product_count FROM products GROUP BY category ORDER BY category"}'
+```
+
+```json
+{"ok":true,"columns":["category","product_count"],"rows":[["Electronics",3],["Home & Kitchen",3],["Office",3],["Sports",3]],"row_count":4,"truncated":false}
+```
+
+A rejected write (HTTP 200 with `ok: false`):
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
+  -d '{"sql": "DELETE FROM sales"}'
+```
+
+```json
+{"ok":false,"error":{"code":"NOT_READ_ONLY","message":"Only SELECT queries are allowed (SELECT, WITH ... SELECT, UNION); got Delete"}}
+```
+
+An unknown table on schema or sample (HTTP 404):
+
+```bash
+curl -s http://127.0.0.1:8000/tables/customers/schema
+```
+
+```json
+{"ok":false,"error":{"code":"TABLE_NOT_ALLOWED","message":"Unknown table 'customers'. Use one of: products, sales"}}
+```
+
+A malformed request (bad JSON, missing `sql`, non-integer `limit`) returns HTTP 400 with code `INVALID_ARGUMENT`.
+
+## MCP examples
+
+One successful query and one rejected query, using the official `mcp` client:
+
+```bash
+.venv/bin/python - <<'EOF'
+import asyncio
+import json
+
+from mcp import Client
+
+SQL = (
+    "SELECT sale_id, sale_date, quantity * unit_price AS gross_revenue "
+    "FROM sales ORDER BY sale_id LIMIT 3"
+)
+
+
+async def main() -> None:
+    async with Client("http://127.0.0.1:8000/mcp") as client:
+        tools = (await client.list_tools()).tools
+        print([tool.name for tool in tools])
+        for sql in (SQL, "SELECT * FROM read_csv('/etc/passwd')"):
+            result = await client.call_tool("execute_readonly_query", {"sql": sql})
+            print(json.dumps(result.structured_content))
+
+
+asyncio.run(main())
+EOF
+```
+
+```text
+['list_tables', 'get_table_schema', 'get_table_sample', 'execute_readonly_query']
+{"ok": true, "columns": ["sale_id", "sale_date", "gross_revenue"], "rows": [["S0001", "2026-10-01", 240.0], ["S0002", "2026-10-01", 120.0], ["S0003", "2026-10-01", 12.0]], "row_count": 3, "truncated": false}
+{"ok": false, "error": {"code": "FUNCTION_NOT_ALLOWED", "message": "Table functions are not allowed: READ_CSV('/etc/passwd')"}}
+```
+
+The check script [scripts/mcp_client_check.py](scripts/mcp_client_check.py) lists the tools and runs one aggregate query:
+
+```bash
+.venv/bin/python scripts/mcp_client_check.py            # optional argument: MCP URL
+```
+
+It prints these lines first, then the column names and the first 5 rows, and exits with code 0:
+
+```text
+url: http://127.0.0.1:8000/mcp
+tools (4): list_tables, get_table_schema, get_table_sample, execute_readonly_query
+row_count: 8 (truncated: False)
+```
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+```text
+151 passed in 3.00s
+```
+
+The tests run on the host and do not need the container. The time differs between runs.
+
+## Safeguards
+
+| Layer | What it does |
+| --- | --- |
+| SQL check ([app/sql_guard.py](app/sql_guard.py)) | Exactly one `SELECT` / `WITH` / `UNION` query; no writes, also not inside a `WITH` part; only `products`, `sales` and names defined by `WITH`; file and URL readers rejected |
+| Database ([app/db.py](app/db.py)) | Opened read-only, external access disabled, configuration locked |
+| Limits | `MAX_ROWS`, `SAMPLE_MAX_ROWS`, `QUERY_TIMEOUT_S` |
+| Container ([docker-compose.yml](docker-compose.yml)) | Non-root user, port on `127.0.0.1` only, read-only root filesystem with a 64 MB `/tmp`, `mem_limit` 512 MB without swap, `restart: unless-stopped` |
+| Logs | Interface, operation, status, duration, arguments cut to 200 characters; no result rows |
+
+Error codes: `MULTIPLE_OR_EMPTY`, `NOT_READ_ONLY`, `TABLE_NOT_ALLOWED`, `FUNCTION_NOT_ALLOWED`, `PARSE_ERROR` (SQL check); `INVALID_ARGUMENT`, `QUERY_TIMEOUT`, `QUERY_ERROR`, `INTERNAL_ERROR` (execution).
+
+### Known limitations
+
+- **`unnest` in `FROM` is accepted.** The SQL check rejects other table functions, but `SELECT * FROM unnest([1,2,3])` returns 3 rows. `unnest` reads no file or table.
+- **One query can use all the container memory**, for example `unnest` over a very large range. Neither the timeout nor DuckDB's own memory setting prevents this. The kernel then kills the container and Docker restarts it; requests in progress are lost and the killed call leaves no log line. See [docs/verified_facts.md](docs/verified_facts.md), Part C.
+- **One shared database connection:** queries run one at a time, so a request waits for the one before it.
+- **No authentication.** The service is meant for the local host only.
+
+## Versions
+
+| Component | Version |
+| --- | --- |
+| Python (host, tests) | 3.14.4 |
+| Python (image, `python:3.14-slim`) | 3.14.11; the tag is not pinned to a patch version |
+| duckdb | 2.0.1 |
+| sqlglot | 30.40.0 |
+| fastapi | 0.168.0 |
+| uvicorn | 0.56.0 |
+| mcp | 2.3.0 |
+| pandas / pytest / httpx (host only) | 3.1.2 / 9.2.0 / 0.29.0 |
+| Docker Engine / Compose used for verification | 29.9.2 / 5.6.1 |
