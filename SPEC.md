@@ -157,9 +157,9 @@ Not applicable. Note for final-main: tool descriptions and result size are the o
 
 **`rest.py`**: routes per sub §4; HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
 
-**`mcp_server.py`**: 4 tools with typed arguments and LLM-readable descriptions (what it does, limits, one example). Arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `execute_readonly_query(sql: str)`. Return the `data_service` dict unchanged.
+**`mcp_server.py`**: 4 tools with typed arguments and LLM-readable descriptions (what it does, limits, one example). Arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `execute_readonly_query(sql: str)`. Return the `data_service` dict unchanged. Annotate every tool `-> dict[str, Any]` so the dict arrives as `structured_content` (bare `-> dict` gives none; verified_facts B.5).
 
-**`main.py`**: compose REST and MCP in one ASGI app per verified facts (A1). Startup builds the DB once.
+**`main.py`**: compose REST and MCP in one ASGI app per verified facts (A1). Startup builds the DB once. Keep the MCP DNS-rebinding guard at its default (do not pass a custom `transport_security`); stage 6 verifies it through the published port. If a request is rejected by Host checks, stop and report (0.1 rule 5).
 
 ### 3.5 Tools
 See `mcp_server.py`. Least privilege: no write, no file, no network tools. Errors are returned, not raised.

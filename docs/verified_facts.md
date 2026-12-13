@@ -2,7 +2,7 @@
 
 This file lists library facts that later stages may rely on. **What:** exact imports, signatures and behavior of the pinned libraries. **Why:** SPEC 0.2 forbids writing library code from memory. **How:** every fact names its proof: a file under `.venv/lib/python3.14/site-packages/` (shortened to `SP/` below), a command that was run, or an official docs URL. **Impact:** if a later stage sees behavior that differs from this file, it stops and reports (SPEC 0.1 rule 5).
 
-Facts marked **unknown** were not verified. Part B (runtime spike results) is written in stage 2.
+Facts marked **unknown** were not verified. Part B holds the runtime spike results of stage 2.
 
 ## Environment
 
@@ -25,14 +25,14 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Fact | Detail | Proof |
 | --- | --- | --- |
 | Open a connection | `duckdb.connect(database: object = ':memory:', read_only: bool = False, config: dict = {}) -> DuckDBPyConnection` | `inspect.signature(duckdb.connect)` |
-| Read-only connection | `duckdb.connect("t.duckdb", read_only=True)` works on an existing file; `duckdb_settings()` then reports `access_mode = read_only`. `CREATE TABLE` fails with `InvalidInputException: Cannot execute statement of type "CREATE" on database "t" which is attached in read-only mode!` | probe command in scratchpad (Stage report) |
+| Read-only connection | `duckdb.connect("t.duckdb", read_only=True)` works on an existing file; `duckdb_settings()` then reports `access_mode = read_only`. `CREATE TABLE` fails with `InvalidInputException: Cannot execute statement of type "CREATE" on database "t" which is attached in read-only mode!` | probe command in scratchpad (Stage report); reproducible via `scripts/spike_mcp.py` check 2 (B.2) |
 | Disable external access | Setting name `enable_external_access` (default `true`). Description: "Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc." | `SELECT name, value, description FROM duckdb_settings()` |
 | Lock configuration | Setting name `lock_configuration` (default `false`). Description: "Whether configurations can be altered." | same |
 | Exceptions to external-access block | `allowed_directories` and `allowed_paths` (both default `[]`) are "ALWAYS allowed ... even when enable_external_access is false". Keep them empty. | same |
-| Extension autoload | `autoload_known_extensions` and `autoinstall_known_extensions` both default `true`. Interaction with `enable_external_access=false`: **unknown** (stage 2). | same |
+| Extension autoload | `autoload_known_extensions` and `autoinstall_known_extensions` both default `true`. Interaction with `enable_external_access=false`: see B.6. | same |
 | Apply both settings at open | `config={"enable_external_access": "false", "lock_configuration": "true"}` with `read_only=True`: `read_csv('t.csv')` fails with `PermissionException: ... file system operations are disabled by configuration`; `SET enable_external_access=true` fails with `InvalidInputException: Cannot change configuration option "enable_external_access" - the configuration has been locked` | probe command |
 | Load CSV with explicit types | SQL: `CREATE TABLE t AS SELECT * FROM read_csv('t.csv', header=true, columns={'a':'INTEGER','b':'VARCHAR','d':'DATE'})`; `DESCRIBE t` returned `a INTEGER, b VARCHAR, d DATE` | probe command |
-| Interrupt a running query | `DuckDBPyConnection.interrupt(self) -> None`, docstring "Interrupt pending operations". Also `query_progress` exists. Whether it stops a query running in another thread, and the exception raised: **unknown** (stage 2, A4). | `duckdb.DuckDBPyConnection.interrupt.__doc__`; `dir(...)` |
+| Interrupt a running query | `DuckDBPyConnection.interrupt(self) -> None`, docstring "Interrupt pending operations". Also `query_progress` exists. Stopping a query running in another thread and the exception raised: see B.3. | `duckdb.DuckDBPyConnection.interrupt.__doc__`; `dir(...)` |
 | Type stubs | Shipped as `SP/_duckdb-stubs/` (no `.pyi` next to `duckdb/__init__.py`). | `ls SP` |
 
 ### A.2 sqlglot 30.40.0
@@ -60,12 +60,12 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Tool result shape | A `dict` return arrives as one text content item with the JSON text; `structured_content` was absent in that probe. `CallToolResult` fields: `meta, content, structured_content, is_error, result_type`. | same probe; `CallToolResult.model_fields` |
 | Streamable HTTP ASGI app | `server.streamable_http_app(*, streamable_http_path="/mcp", json_response=False, stateless_http=False, ..., transport_security=None, host="127.0.0.1") -> Starlette` | `server.py:1288` |
 | Default MCP path | `/mcp` (`streamable_http_path` default). Docs: "`Mount("/", ...)` plus the default `/mcp` path keeps the endpoint at `/mcp`." | `server.py:1291`; https://py.sdk.modelcontextprotocol.io/v2/run/asgi/ |
-| DNS-rebinding guard | If `transport_security is None` and `host` is `127.0.0.1`, `localhost` or `::1` (default `127.0.0.1`), the app only accepts Host headers `127.0.0.1:*`, `localhost:*`, `[::1]:*`. Effect inside Docker: **unknown** (stage 2/6). | `SP/mcp/server/lowlevel/server.py:752-757` |
+| DNS-rebinding guard | If `transport_security is None` and `host` is `127.0.0.1`, `localhost` or `::1` (default `127.0.0.1`), the app only accepts Host headers `127.0.0.1:*`, `localhost:*`, `[::1]:*`. Host `127.0.0.1:8000` accepted over real HTTP (B.1); effect inside Docker: **unknown** (stage 6). | `SP/mcp/server/lowlevel/server.py:752-757` |
 | Lifespan requirement | The returned Starlette app has `lifespan=lambda app: session_manager.run()`. When mounted, that lifespan does not run; the host app must enter `server.session_manager.run()` in its own lifespan. `run()` may be called only once per instance. Without it: `RuntimeError: Task group is not initialized. Make sure to use run().` | `lowlevel/server.py:856-860`; `SP/mcp/server/streamable_http_manager.py:131-185`; docs run/asgi ("a mounted sub-application's lifespan never runs") |
 | `session_manager` property | Raises `RuntimeError` if read before `streamable_http_app()` was called. | `server.py:314-322` |
 | Client over Streamable HTTP | `from mcp import Client`; `async with Client("http://localhost:8000/mcp") as client:` then `await client.list_tools()` (returns `ListToolsResult`, `.tools[i].name/.description/.input_schema`) and `await client.call_tool(name, arguments=None, read_timeout_seconds=None, ...) -> CallToolResult`. Lower level: `mcp.client.streamable_http.streamable_http_client(url, *, http_client: httpx2.AsyncClient \| None = None, ...)`. | `SP/mcp/client/client.py:267,756,951`; `streamable_http.py:713`; https://py.sdk.modelcontextprotocol.io/v2/client/transports/ |
 | HTTP library | The MCP client uses `httpx2`, not `httpx`. | `streamable_http.py:12`; METADATA `Requires-Dist: httpx2>=2.10.0` |
-| Run over a real HTTP socket end to end | **unknown** (stage 2, A1). Only the in-process `Client(server)` path was run. | — |
+| Run over a real HTTP socket end to end | Works; see B.1. | — |
 
 ### A.4 fastapi 0.168.0 / starlette 1.10.0
 
@@ -73,6 +73,106 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | --- | --- | --- |
 | Mount a sub-ASGI app | `FastAPI.mount(self, path: str, app: ASGIApp, name: str \| None = None) -> None` | `inspect.signature(FastAPI.mount)` |
 | Lifespan parameter | `FastAPI(..., lifespan=...)`: an `@asynccontextmanager` function taking the app. Async-generator and generator functions are deprecated in starlette. | `SP/fastapi/applications.py:548`; `SP/starlette/routing.py:603-620` |
+| Lifespan return annotation | Annotate the `@asynccontextmanager` lifespan `-> AsyncGenerator[None]` (`from collections.abc import AsyncGenerator`), as in `scripts/spike_mcp.py:64`. `-> AsyncIterator[None]` is flagged by the type checker only: typeshed marks that overload `@deprecated("Annotating the return type as `-> AsyncIterator[Foo]` with `@asynccontextmanager` is deprecated. Use `-> AsyncGenerator[Foo]` instead.")`. At runtime there is no warning (checked with `python -W error`). | Pylance typeshed `stdlib/contextlib.pyi:110-117` (`ms-python.vscode-pylance-2026.4.1`); `.venv/bin/python -W error -c ...` |
 | Mounted apps' lifespans do not run | `Router.lifespan` enters only its own `lifespan_context`; `class Mount` has no lifespan handling (0 matches). Docs: "A mounted sub-application has its own lifespan. Starting the main application runs only the main application's lifespan." | `SP/starlette/routing.py:652-677`; https://fastapi.tiangolo.com/advanced/lifespan/ |
-| Combining lifespans | Enter the MCP session manager inside the FastAPI lifespan: `async with mcp_server.session_manager.run(): yield`. The docs pattern for two MCP servers uses one `AsyncExitStack`. Composition run end to end: **unknown** (stage 2). | docs run/asgi; facts above |
+| Combining lifespans | Enter the MCP session manager inside the FastAPI lifespan: `async with mcp_server.session_manager.run(): yield`. The docs pattern for two MCP servers uses one `AsyncExitStack`. Run end to end: see B.1. | docs run/asgi; facts above |
 | Lifespan dependencies | `Depends(dependency, *, use_cache=True, scope: Literal['function','request','lifespan'] \| None = None, max_concurrency=None)`; `scope="lifespan"` runs once at startup, cleanup at shutdown. FastAPI merges these with `lifespan=` via `_merge_lifespan_context`. Not needed for this project. | `inspect.signature(fastapi.Depends)`; `applications.py:1021`; `SP/fastapi/routing.py:254` |
+
+## Part B: runtime spike results (stage 2)
+
+**What:** results of `scripts/spike_mcp.py`, run with `.venv/bin/python scripts/spike_mcp.py all` (`MOCK_PORT` unset so default 8000, bind `127.0.0.1`). Checks 1–3 (B.1–B.3; timings below are from the first run, exit 0, 4.2 s) were the stage 2 scope; checks 4–5 (B.5–B.6) were added after review. Latest run of all five: `SUMMARY: ['PASS', 'PASS', 'PASS', 'PASS', 'PASS']`, exit 0, 4.3 s. The script prints the local home directory as `<home>` (function `mask_home`), so messages below show `<home>`. **Why:** SPEC 0.2 rule 2 forbids assuming runtime behavior. **Impact:** stages 4–6 build on these results; timings are from one run on the dev host and are indicative only.
+
+### B.1 Check 1: one ASGI app with `/health` + MCP (A1, A2)
+
+Setup: `FastAPI(lifespan=...)` whose lifespan enters `mcp_server.session_manager.run()`; `@app.get("/health")`; then `app.mount("/", mcp_server.streamable_http_app())` (default path, default `host`/`transport_security`). Served by `uvicorn.run(app, host="127.0.0.1", port=8000)` in a subprocess; the client runs in a second subprocess.
+
+| Step | Result | Time |
+| --- | --- | --- |
+| Server start until `/health` answers 200 | ready; server log shows `StreamableHTTP session manager started` then `Application startup complete.` | 854 ms |
+| `GET /health` (httpx) | `200 {"status":"ok"}` | 26 ms |
+| `Client("http://127.0.0.1:8000/mcp")` connect | OK | 29 ms |
+| `list_tools()` | 1 tool `hello`, `input_schema={'type':'object','properties':{'name':{'title':'Name','type':'string'}},'required':['name'],'title':'helloArguments'}` | 3 ms |
+| `call_tool("hello", {"name": "spike"})` | `is_error=False`, content `['Hello, spike!']`, `structured_content={'result': 'Hello, spike!'}` | 42 ms |
+| Server shutdown (SIGTERM) | log shows `StreamableHTTP session manager shutting down`, `Application shutdown complete.` | — |
+
+Observations:
+- MCP endpoint is at `/mcp` when mounted at `/`; server log shows each MCP request as `POST /mcp HTTP/1.1" 200 OK` (3 requests for initialize, list, call).
+- `/health` declared before the `/` mount is served by FastAPI, not by the MCP app.
+- A tool returning `str` produced `structured_content={'result': ...}`; Part A's probe with a `dict` return had no `structured_content`. Both are observed; the cause of the difference was not investigated.
+- Host header `127.0.0.1:8000` was accepted with the default DNS-rebinding guard. Behavior with other Host values (Docker) is still **unknown** (stage 6).
+
+### B.2 Check 2: DuckDB read-only + locked settings (A3)
+
+Setup: 3-row CSV loaded with `read_csv(..., columns={'id':'INTEGER','name':'VARCHAR','day':'DATE'})` into a file DB (36 ms), closed, reopened with `duckdb.connect(path, read_only=True, config={"enable_external_access": "false", "lock_configuration": "true"})` (18 ms).
+
+| Statement | Result (exact message) | Time |
+| --- | --- | --- |
+| `duckdb_settings()` | `access_mode=read_only`, `enable_external_access=false`, `lock_configuration=true` | — |
+| `SELECT * FROM t ORDER BY id` | 3 rows returned | 1.7 ms |
+| `CREATE TABLE x (a INTEGER)` | `InvalidInputException: Invalid Input Error: Cannot execute statement of type "CREATE" on database "spike" which is attached in read-only mode!` | 0.5 ms |
+| `SELECT * FROM read_csv('/etc/passwd')` | `PermissionException: Permission Error: Cannot access file "/etc/passwd" - file system operations are disabled by configuration` | 0.4 ms |
+| `SET enable_external_access = true` | `InvalidInputException: Invalid Input Error: Cannot change configuration option "enable_external_access" - the configuration has been locked` | 0.2 ms |
+| `SET lock_configuration = false` | `InvalidInputException: Invalid Input Error: Cannot change configuration option "lock_configuration" - the configuration has been locked` | 0.2 ms |
+
+Extension behavior under `enable_external_access=false`: see B.6.
+
+### B.3 Check 3: interrupt a slow query (A4)
+
+Setup: on the locked read-only connection from B.2, a worker thread runs `SELECT sum(hash(i)) FROM range(100000000000) t(i)`; the main thread waits 1 s, then calls `con.interrupt()` on the same connection object.
+
+| Step | Result |
+| --- | --- |
+| Query running after 1 s | yes (`thread.is_alive() == True` at 1000 ms) |
+| `con.interrupt()` from another thread | worker finished 0.5 ms after the call |
+| Exception in worker | `InterruptException: INTERRUPT Error: Interrupted!` (`duckdb.InterruptException`, caught as `duckdb.Error`); query elapsed 1.0005 s |
+| Connection after interrupt | still usable: `SELECT count(*) FROM t` → `[(3,)]` in 1.1 ms |
+| `range()` table function with external access disabled | allowed (it ran until interrupted) |
+
+### B.5 MCP tool return annotation vs `structured_content`
+
+Explains the B.1 difference. In-process `Client(server)`, three tools returning the same value:
+
+| Return annotation | `structured_content` | `output_schema` in `list_tools` |
+| --- | --- | --- |
+| `-> dict` (returns `{"ok": True, "rows": [[1]]}`) | `None` | `None` |
+| `-> dict[str, Any]` (same value) | `{'ok': True, 'rows': [[1]]}` | `{'additionalProperties': True, 'title': 't_dict_anyDictOutput', 'type': 'object'}` |
+| `-> str` (returns `"x"`) | `{'result': 'x'}` | `{'properties': {'result': {'title': 'Result', 'type': 'string'}}, 'required': ['result'], ...}` |
+
+All three also return the value as one text content item (JSON text for the dicts). Proof: `scripts/spike_mcp.py` check 4 (`.venv/bin/python scripts/spike_mcp.py annotations`, in-process `Client(server)`); auto-detection logic in `SP/mcp/server/mcpserver/utilities/func_metadata.py:278-471` (`structured_output` parameter).
+
+### B.6 DuckDB extensions with external access disabled
+
+Proof: `scripts/spike_mcp.py` check 5 (`.venv/bin/python scripts/spike_mcp.py duckdb`). Extension status on a default in-memory connection (`duckdb_extensions()`):
+
+| Extension | loaded | installed | `install_mode` |
+| --- | --- | --- | --- |
+| `httpfs` | false | false | `NOT_INSTALLED` |
+| `json` | true | true | `STATICALLY_LINKED` |
+| `parquet` | true | true | `STATICALLY_LINKED` |
+
+On a connection opened with `read_only=True, config={"enable_external_access": "false", "lock_configuration": "true"}`:
+
+| Statement | Result (exact message, first line) |
+| --- | --- |
+| `duckdb_settings()` | `autoinstall_known_extensions=true`, `autoload_known_extensions=true`, `autoinstall_extension_repository=''` |
+| `INSTALL httpfs` | `PermissionException: Permission Error: Cannot access directory "<home>/.duckdb/extensions/v2.0.1/linux_amd64" - file system operations are disabled by configuration` |
+| `LOAD httpfs` | `PermissionException: Permission Error: Loading external extensions is disabled through configuration` |
+| `LOAD json` | succeeds (returns `[]`) |
+| `SELECT * FROM read_parquet('https://example.com/a.parquet')` | `PermissionException: Permission Error: Cannot access file "https://example.com/a.parquet" - file system operations are disabled by configuration` |
+| `SELECT * FROM read_json('/etc/hostname')` | `PermissionException: Permission Error: Cannot access file "/etc/hostname" - file system operations are disabled by configuration` |
+| `SELECT getenv('HOME')` | `CatalogException: Catalog Error: Scalar Function with name getenv does not exist!` |
+| `SET autoload_known_extensions=false` | `InvalidInputException: ... Cannot change configuration option "autoload_known_extensions" - the configuration has been locked` |
+| `SELECT ... FROM duckdb_extensions()` | `PermissionException: ... Cannot access directory "<home>/.duckdb/extensions/v2.0.1/linux_amd64/repositories" - file system operations are disabled by configuration` |
+
+Consistent with the status table: `json` is statically linked into this duckdb build and already loaded, so `LOAD json` needs no file access; `httpfs` is not installed, so installing or loading it needs file access and is blocked. Built-in readers (`read_json`, `read_parquet`) still cannot open local files or URLs. Impact: no extra DuckDB setting is needed; `sql_guard` (stage 4) still rejects file/URL readers as a second layer.
+
+### B.4 Go/no-go
+
+| Check | SPEC assumption | Result | Decision |
+| --- | --- | --- | --- |
+| 1 | A1: MCP Streamable HTTP + FastAPI in one ASGI process | PASS | Go: one uvicorn server; fallback (two servers) not needed. |
+| 1 | A2: MCP path `/mcp` | PASS (`/mcp` with mount at `/`) | Go. |
+| 2 | A3: read-only + external access off + config locked | PASS (all 4 negative statements rejected) | Go. |
+| 3 | A4: running query can be interrupted | PASS (stopped ~0.5 ms after `interrupt()`) | Go: timeout via timer thread + `interrupt()`. |
+| 4 | Stage 5 tool design (SPEC 3.4 `mcp_server.py`) | PASS (`dict[str, Any]` gives `structured_content`) | Go: annotate tools `-> dict[str, Any]`. |
+| 5 | A3: no extension or network escape | PASS (only `LOAD json` succeeds; it cannot read files) | Go: no extra setting. |
