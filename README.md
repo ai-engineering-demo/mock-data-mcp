@@ -104,7 +104,7 @@ curl -s http://127.0.0.1:8000/tables/sales/schema
 ```
 
 ```json
-{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Unique identifier of the order line"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
+{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Identifier of the order line"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
 ```
 
 Sample rows:
@@ -208,7 +208,7 @@ row_count: 8 (truncated: False)
 ```
 
 ```text
-156 passed in 3.04s
+159 passed in 2.90s
 ```
 
 The tests run on the host and do not need the container. The time differs between runs.
@@ -217,7 +217,7 @@ The tests run on the host and do not need the container. The time differs betwee
 
 | Layer | What it does |
 | --- | --- |
-| SQL check ([app/sql_guard.py](app/sql_guard.py)) | Exactly one `SELECT` / `WITH` / `UNION` query; no writes, also not inside a `WITH` part; only `products`, `sales` and names defined by `WITH`; file and URL readers rejected |
+| SQL check ([app/sql_guard.py](app/sql_guard.py)) | Allows one read-only `SELECT` / `WITH` / `UNION` query over `products`, `sales` and visible common table expressions (CTEs). A name defined by `WITH` inside a subquery stays local to that subquery. Rejects file and URL readers. |
 | Database ([app/db.py](app/db.py)) | Opened read-only, external access disabled, configuration locked |
 | Limits | `MAX_ROWS`, `SAMPLE_MAX_ROWS`, `QUERY_TIMEOUT_S` |
 | Container ([docker-compose.yml](docker-compose.yml)) | Non-root user, port on `127.0.0.1` only, read-only root filesystem with a 64 MB `/tmp`, `mem_limit` 512 MB without swap, `restart: unless-stopped` |

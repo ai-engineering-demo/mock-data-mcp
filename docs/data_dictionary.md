@@ -22,7 +22,7 @@ The data is synthetic e-commerce data covering October and November 2026. All mo
 
 | Column | Type | Meaning | Example |
 | --- | --- | --- | --- |
-| `sale_id` | VARCHAR | Unique identifier of the order line | `S0001` |
+| `sale_id` | VARCHAR | Identifier of the order line | `S0001` |
 | `order_id` | VARCHAR | Order that the line belongs to | `O0001` |
 | `product_id` | VARCHAR | Product sold, see `products.product_id` | `P05` |
 | `sale_date` | DATE | Date of the sale (`YYYY-MM-DD`) | `2026-10-01` |

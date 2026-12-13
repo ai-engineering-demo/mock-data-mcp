@@ -18,6 +18,8 @@ VALID_QUERIES = [
     'SELECT count(*) FROM "sales"',
     "SELECT count(*) FROM SALES -- trailing comment",
     "SELECT count(*) FROM sales; -- comment after the terminator",
+    "WITH c AS (SELECT * FROM sales) SELECT * FROM (SELECT * FROM c) t",
+    "WITH a AS (SELECT * FROM sales), b AS (SELECT * FROM a) SELECT * FROM b",
 ]
 
 WRITE_OR_ADMIN_STATEMENTS = [
@@ -57,6 +59,8 @@ UNKNOWN_TABLES = [
     "SELECT * FROM information_schema.tables",
     "SELECT * FROM main.sales",
     "WITH c AS (SELECT * FROM sales) SELECT * FROM c JOIN orders o ON o.id = c.order_id",
+    # A CTE defined inside a subquery is not visible outside it.
+    "SELECT * FROM (WITH c AS (SELECT * FROM sales) SELECT * FROM c) t JOIN c ON true",
 ]
 
 

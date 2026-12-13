@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError, TokenError
+from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.tokens import TokenType
 
 ALLOWED_TABLES = frozenset({"products", "sales"})
@@ -81,9 +82,17 @@ def _check_functions(tree: exp.Expr) -> GuardResult | None:
     return None
 
 
+def _cte_references(tree: exp.Expr) -> set[int]:
+    # Identical table names can refer to different sources in nested queries.
+    references: set[int] = set()
+    for scope in traverse_scope(tree):
+        visible = {name.lower() for name in scope.cte_sources}
+        references.update(id(table) for table in scope.tables if table.name.lower() in visible)
+    return references
+
+
 def _check_tables(tree: exp.Expr) -> GuardResult | None:
-    cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
-    allowed = ALLOWED_TABLES | cte_names
+    cte_references = _cte_references(tree)
     for table in tree.find_all(exp.Table):
         name = table.name
         if table.db or table.catalog:
@@ -92,7 +101,7 @@ def _check_tables(tree: exp.Expr) -> GuardResult | None:
                 f"Qualified table names are not allowed: {table.sql(dialect='duckdb')}. "
                 f"Use one of: {', '.join(sorted(ALLOWED_TABLES))}",
             )
-        if name.lower() in allowed:
+        if name.lower() in ALLOWED_TABLES or id(table) in cte_references:
             continue
         if any(char in name for char in PATH_CHARACTERS):
             return _reject(
