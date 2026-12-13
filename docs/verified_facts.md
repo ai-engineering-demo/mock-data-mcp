@@ -78,7 +78,7 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Tool result shape | A `dict` return arrives as one text content item with the JSON text; `structured_content` was absent in that probe. `CallToolResult` fields: `meta, content, structured_content, is_error, result_type`. | same probe; `CallToolResult.model_fields` |
 | Streamable HTTP ASGI app | `server.streamable_http_app(*, streamable_http_path="/mcp", json_response=False, stateless_http=False, ..., transport_security=None, host="127.0.0.1") -> Starlette` | `server.py:1288` |
 | Default MCP path | `/mcp` (`streamable_http_path` default). Docs: "`Mount("/", ...)` plus the default `/mcp` path keeps the endpoint at `/mcp`." | `server.py:1291`; https://py.sdk.modelcontextprotocol.io/v2/run/asgi/ |
-| DNS-rebinding guard | If `transport_security is None` and `host` is `127.0.0.1`, `localhost` or `::1` (default `127.0.0.1`), the app only accepts Host headers `127.0.0.1:*`, `localhost:*`, `[::1]:*`. Host `127.0.0.1:8000` accepted over real HTTP (B.1); effect inside Docker: **unknown** (stage 6). | `SP/mcp/server/lowlevel/server.py:752-757` |
+| DNS-rebinding guard | If `transport_security is None` and `host` is `127.0.0.1`, `localhost` or `::1` (default `127.0.0.1`), the app only accepts Host headers `127.0.0.1:*`, `localhost:*`, `[::1]:*`. Host `127.0.0.1:8000` accepted over real HTTP (B.1); effect inside Docker: see Part C. | `SP/mcp/server/lowlevel/server.py:752-757` |
 | Lifespan requirement | The returned Starlette app has `lifespan=lambda app: session_manager.run()`. When mounted, that lifespan does not run; the host app must enter `server.session_manager.run()` in its own lifespan. `run()` may be called only once per instance. Without it: `RuntimeError: Task group is not initialized. Make sure to use run().` | `lowlevel/server.py:856-860`; `SP/mcp/server/streamable_http_manager.py:131-185`; docs run/asgi ("a mounted sub-application's lifespan never runs") |
 | `session_manager` property | Raises `RuntimeError` if read before `streamable_http_app()` was called. | `server.py:314-322` |
 | Client over Streamable HTTP | `from mcp import Client`; `async with Client("http://localhost:8000/mcp") as client:` then `await client.list_tools()` (returns `ListToolsResult`, `.tools[i].name/.description/.input_schema`) and `await client.call_tool(name, arguments=None, read_timeout_seconds=None, ...) -> CallToolResult`. Lower level: `mcp.client.streamable_http.streamable_http_client(url, *, http_client: httpx2.AsyncClient \| None = None, ...)`. | `SP/mcp/client/client.py:267,756,951`; `streamable_http.py:713`; https://py.sdk.modelcontextprotocol.io/v2/client/transports/ |
@@ -124,12 +124,10 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 
 | Issue | Detail | Needed in |
 | --- | --- | --- |
-| Generator must not reach the image (G6) | `scripts/generate_fixture.py` shows how the seed data was built. SPEC 1 and `.dockerignore` now exclude it; stage 6 must still confirm it is absent from the image file list. | stage 6 |
 | Error codes from `data_service` (now listed in SPEC 3.4) | `data_service` adds `INVALID_ARGUMENT` (bad `sql`/`limit` type or range), `QUERY_TIMEOUT` (interrupted after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other `duckdb.Error`), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample returns `TABLE_NOT_ALLOWED` (same code as `sql_guard`). Stage 5 maps `TABLE_NOT_ALLOWED` from schema/sample to HTTP 404 (SPEC 3.4 `rest.py`). | resolved in stage 5 (`tests/test_rest.py::test_unknown_table_is_404`) |
 | Sample `limit` out of range | `get_table_sample` returns `INVALID_ARGUMENT` for `limit` outside `1..SAMPLE_MAX_ROWS` instead of clamping it. REST answers HTTP 200 with that body; a non-integer `limit` is a malformed request (HTTP 400). | resolved in stage 5 (`tests/test_rest.py`) |
 | One shared connection | `data_service` serializes all DuckDB calls with one `threading.Lock` (one connection, timeout via `interrupt()` on it). Concurrent requests wait for each other. Stage 5: REST routes and MCP tools are sync functions run on worker threads, so a waiting request blocks no event loop. Known limitation, not changed. | stage 7 (README) |
-| One query can exhaust memory | A valid `SELECT` such as `SELECT count(*) FROM unnest(range(2000000000))` passes the guard and grows until the kernel OOM killer kills the process (A.1 "Memory use of one large list"). Neither `QUERY_TIMEOUT_S` nor DuckDB `memory_limit` stops it. SPEC 3.6: set a container `mem_limit` and a restart policy so only the mock container dies. Value and behavior are **unknown** until verified: normal queries pass, the oversized query kills only the container, the container restarts. | stage 6 |
-| uvicorn's own logs go to stderr | Stage 5 run of `python -m app.main`: app log lines (`interface=...`, MCP session manager) go to stdout with `LOG_FORMAT`; uvicorn's startup/shutdown and access lines (`INFO:     ...`) use uvicorn's default log config, which writes startup/shutdown lines to stderr. `docker logs` shows both streams; whether the combined output is acceptable is **unknown** until checked. | stage 6 (`docker compose logs`) |
+| One query can exhaust memory | A valid `SELECT` can grow until the process is killed (A.1); neither `QUERY_TIMEOUT_S` nor DuckDB `memory_limit` stops it. In the container, `mem_limit: 512m` plus a restart policy kills and restarts only the mock container (Part C); in-flight requests are lost. | stage 7 (README) |
 
 ## Part B: runtime spike results (stage 2)
 
@@ -152,7 +150,7 @@ Observations:
 - MCP endpoint is at `/mcp` when mounted at `/`; server log shows each MCP request as `POST /mcp HTTP/1.1" 200 OK` (3 requests for initialize, list, call).
 - `/health` declared before the `/` mount is served by FastAPI, not by the MCP app.
 - A tool returning `str` produced `structured_content={'result': ...}`; Part A's probe with a `dict` return had no `structured_content`. Both are observed; the cause of the difference was not investigated.
-- Host header `127.0.0.1:8000` was accepted with the default DNS-rebinding guard. Behavior with other Host values (Docker) is still **unknown** (stage 6).
+- Host header `127.0.0.1:8000` was accepted with the default DNS-rebinding guard. Behavior through Docker: see Part C.
 
 ### B.2 Check 2: DuckDB read-only + locked settings (A3)
 
@@ -229,3 +227,26 @@ Consistent with the status table: `json` is statically linked into this duckdb b
 | 3 | A4: running query can be interrupted | PASS (stopped ~0.5 ms after `interrupt()`) | Go: timeout via timer thread + `interrupt()`. |
 | 4 | Stage 5 tool design (SPEC 3.4 `mcp_server.py`) | PASS (`dict[str, Any]` gives `structured_content`) | Go: annotate tools `-> dict[str, Any]`. |
 | 5 | A3: no extension or network escape | PASS (only `LOAD json` succeeds; it cannot read files) | Go: no extra setting. |
+
+## Part C: container results (stage 6)
+
+**What:** results of running the image on the dev host (Docker Engine 29.9.2, Compose v5.6.1, host with no swap). **Why:** SPEC 3.6 requires the container guards to be verified, not assumed. **Impact:** stage 7 documents these; final-main connects to `http://127.0.0.1:8000/mcp`.
+
+| Fact | Result | Proof |
+| --- | --- | --- |
+| Image | `python:3.14-slim` base (Python 3.14.11 inside, host `.venv` is 3.14.4); the pinned `requirements.txt` installed, incl. test-only pandas/pytest/httpx | `docker compose build`; `docker compose exec mock python --version` |
+| Image content under `/app` | `app/*.py` (8 files), `data/seed/` (`.gitkeep`, 2 CSVs), `requirements.txt`. No `tests/`, `scripts/` (so no generator), `docs/` or `.env` | `docker compose exec mock find /app` |
+| `.dockerignore` patterns | `__pycache__/` matches only the context root, so it is written `**/__pycache__/` (same for `*.pyc`) | file list above has no `__pycache__` |
+| User | `uid=10001(appuser)` | `docker compose exec mock id` |
+| Read-only root filesystem | Works with tmpfs `/tmp` (64 MB); `touch /app/x` fails with `Read-only file system`; DuckDB file `/tmp/mockdb-*/mock.duckdb`, 780 KB of the tmpfs used | `docker compose exec`; `df -h /tmp` |
+| Port | Published as `127.0.0.1:8000->8000/tcp` only | `docker compose ps`; `ss -tlnp` |
+| DNS-rebinding guard in Docker | Default guard kept; MCP client on the host using `http://127.0.0.1:8000/mcp` is accepted. Other Host values were not tried (**unknown**) | `scripts/mcp_client_check.py` |
+| MCP check | 4 tools; aggregate query `row_count: 8`; identical output before and after `docker compose restart` | `scripts/mcp_client_check.py` |
+| Memory limit | `mem_limit: 512m` gives cgroup `memory.max=536870912`, `memory.swap.max=536870912` (a host with swap could let the container swap that much before the kill) | `docker inspect`; `/sys/fs/cgroup` |
+| Normal memory use | 92 MiB (`docker stats`), peak 110 MB (`memory.peak`) after the aggregate query | same |
+| Oversized query | `POST /query` with `SELECT count(*) FROM unnest(range(2000000000))`: client gets `curl: (52) Empty reply from server`; kernel reports `Memory cgroup out of memory: Killed process ... (python)`, exit code 137 | `curl`; `journalctl -k`; `docker events` |
+| Restart after the kill | `restart: unless-stopped` restarts it with no compose command: `oom`, `die` (137), `start` 1 s later, `healthy` 5 s after that; the MCP check output is identical again | `docker events`; `docker inspect` (`RestartCount`) |
+| `OOMKilled` flag | `true` while the container is `restarting`, reset to `false` once it runs again; use `RestartCount` or `docker events` to see past kills | `docker inspect` |
+| Logs | `docker compose logs` shows uvicorn lines and app lines together. The killed query leaves **no** log line (the app logs after a call returns) | `docker compose logs` |
+
+Known limitation: the kill drops every request in flight, and the service is unavailable until healthy again (about 6 s in this run). `mem_limit` protects the host, not the mock service itself.

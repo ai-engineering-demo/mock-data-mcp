@@ -1,0 +1,30 @@
+services:
+  mock:
+    build: .
+    image: final-sub-mock
+    environment:
+      MOCK_PORT: "${MOCK_PORT:-8000}"
+      MAX_ROWS: "${MAX_ROWS:-500}"
+      SAMPLE_MAX_ROWS: "${SAMPLE_MAX_ROWS:-20}"
+      QUERY_TIMEOUT_S: "${QUERY_TIMEOUT_S:-5}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    ports:
+      # Host loopback only (G2).
+      - "127.0.0.1:${MOCK_PORT:-8000}:${MOCK_PORT:-8000}"
+    read_only: true
+    tmpfs:
+      # The DuckDB file is rebuilt here on every start.
+      - /tmp:size=64m
+    # One query can exhaust memory (docs/verified_facts.md): kill only this container.
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['MOCK_PORT'] + '/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
