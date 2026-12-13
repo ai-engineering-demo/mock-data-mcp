@@ -30,6 +30,8 @@ PRODUCTS = [
     ("P12", "Laptop Stand", "Office", 5000),
 ]
 
+CATEGORY_BY_PRODUCT = {product_id: category for product_id, _, category, _ in PRODUCTS}
+
 QUANTITIES = [1, 2, 3, 4]
 QUANTITY_WEIGHTS = [45, 30, 17, 8]
 
@@ -43,6 +45,11 @@ REFUND_SHARE_OF_UNIT_PRICE = 50  # percent
 # (share of lines with a discount, possible discount percentages)
 OCTOBER_DISCOUNTS = (0.40, [5, 10, 15])
 NOVEMBER_DISCOUNTS = (0.75, [15, 20, 25])
+
+# Contrast category (SPEC 3.4): in November it loses order lines (volume) and
+# keeps October's discount rule, so its decline has a different driver.
+CONTRAST_CATEGORY = "Sports"
+CONTRAST_DROPPED_SHARE = 0.35
 
 
 @dataclass(frozen=True)
@@ -96,8 +103,20 @@ def november_lines(rng: random.Random, october: list[Line]) -> list[Line]:
     plain = [i for i, line in enumerate(lines) if not line.refunded]
     for index in rng.sample(plain, NOVEMBER_EXTRA_REFUND_LINES):
         lines[index] = replace(lines[index], refunded=True)
+    lines = drop_contrast_lines(rng, lines)
     rng.shuffle(lines)
     return lines
+
+
+def drop_contrast_lines(rng: random.Random, lines: list[Line]) -> list[Line]:
+    """Remove a share of the contrast category's non-refunded lines (volume drop)."""
+    contrast = [
+        i
+        for i, line in enumerate(lines)
+        if CATEGORY_BY_PRODUCT[line.product_id] == CONTRAST_CATEGORY and not line.refunded
+    ]
+    dropped = set(rng.sample(contrast, round(len(contrast) * CONTRAST_DROPPED_SHARE)))
+    return [line for i, line in enumerate(lines) if i not in dropped]
 
 
 def month_sales(
@@ -109,8 +128,10 @@ def month_sales(
     first_sale: int,
     first_order: int,
 ) -> list[Sale]:
-    """Assign dates, orders (1-3 lines each), discounts and refunds."""
-    share, percentages = discounts
+    """Assign dates, orders (1-3 lines each), discounts and refunds.
+
+    The contrast category always uses the October discount rule.
+    """
     order_sizes = []
     while sum(order_sizes) < len(lines):
         size = rng.choices([1, 2, 3], [60, 30, 10])[0]
@@ -122,6 +143,8 @@ def month_sales(
     for offset, (size, day) in enumerate(zip(order_sizes, order_days)):
         for _ in range(size):
             line = next(remaining)
+            is_contrast = CATEGORY_BY_PRODUCT[line.product_id] == CONTRAST_CATEGORY
+            share, percentages = OCTOBER_DISCOUNTS if is_contrast else discounts
             percent = rng.choice(percentages) if rng.random() < share else 0
             gross = line.quantity * line.unit_price
             refund = line.unit_price * REFUND_SHARE_OF_UNIT_PRICE // 100 if line.refunded else 0

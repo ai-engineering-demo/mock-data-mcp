@@ -135,11 +135,12 @@ Not applicable. Note for final-main: tool descriptions and result size are the o
 
 **`scripts/generate_fixture.py`**: fixed random seed; writes `products.csv` and `sales.csv`. Run once; outputs committed. Target properties (asserted by `tests/test_fixture.py`, not stored as answers):
 - 4 categories, 12 products (3 per category), `unit_price` fixed per product.
-- October and November of the same year, about 150 rows per month (excluding the duplicate).
+- October and November of the same year, excluding the duplicate: 140–160 rows in October, 130–150 in November (fewer because of the contrast category below).
 - Without the duplicate: November `net_revenue` is 10–20% lower than October.
 - Decomposition `Δnet = Δgross − Δdiscount − Δrefund` (Nov minus Oct): the discount increase accounts for ≥ 60% of the net decline; `|Δgross|` ≤ 5% of October gross; refunds nonzero in both months and differ by ≤ 15%.
 - Exactly one row in October duplicated exactly (same `sale_id` and all values), placed in the middle part of October (not among the first or last rows of the file). With it, the naive Oct→Nov net decline is at least 2 percentage points larger than without it.
 - No other duplicate `sale_id`, no nulls.
+- Contrast category (a second, different driver, so that "discounts" is not the correct explanation for every "why" question): exactly one category loses 25–40% of its November `quantity` (fewer order lines) and keeps the October discount rule. For it, without the duplicate: `Δdiscount` ≤ 0 and the gross decline is ≥ 80% of its net decline. Each of the other three categories: net revenue declines, `|Δquantity|` ≤ 10% of October, and its discount increase is ≥ 60% of its net decline.
 
 **`db.py`**: at startup, create a DuckDB file in a temp directory, load both CSVs with explicit column types, close. Reopen **read-only**, then apply verified settings: external access disabled, configuration locked. Expose one function to get the connection. If loading fails, the app fails to start with a clear log message.
 
@@ -184,7 +185,7 @@ Deliverables: image built by `docker compose build`, seed CSVs, data dictionary,
 ## 6. Evaluation
 | Metric | Source | Why |
 | --- | --- | --- |
-| Fixture properties hold | `tests/test_fixture.py` | final-main's scenarios depend on them (MAC-02). |
+| Fixture properties hold (including the contrast category) | `tests/test_fixture.py` | final-main's scenarios depend on them (MAC-02). |
 | REST and MCP return identical results for the same query | `tests/test_mcp.py` | Proves G3. |
 | All negative cases rejected | `tests/test_sql_guard.py`, `tests/test_data_service.py` | Proves G4 (MAC-05). |
 | Container smoke check passes | `scripts/mcp_client_check.py` against the running container | MAC-01, MAC-04. |

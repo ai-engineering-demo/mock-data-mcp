@@ -14,21 +14,21 @@ The data is synthetic e-commerce data covering October and November 2026. All mo
 
 | Column | Type | Meaning | Example |
 | --- | --- | --- | --- |
-| `product_id` | VARCHAR | Product identifier; the key that `sales.product_id` refers to | `P11` |
-| `product_name` | VARCHAR | Display name of the product | `Notebook Pack` |
-| `category` | VARCHAR | Product category | `Office` |
+| `product_id` | VARCHAR | Product identifier; the key that `sales.product_id` refers to | `P05` |
+| `product_name` | VARCHAR | Display name of the product | `Coffee Maker` |
+| `category` | VARCHAR | Product category | `Home & Kitchen` |
 
 ## Table `sales`
 
 | Column | Type | Meaning | Example |
 | --- | --- | --- | --- |
-| `sale_id` | VARCHAR | Identifier of the order line; intended to be unique | `S0003` |
-| `order_id` | VARCHAR | Order that the line belongs to | `O0003` |
-| `product_id` | VARCHAR | Product sold, see `products.product_id` | `P11` |
+| `sale_id` | VARCHAR | Identifier of the order line; intended to be unique | `S0001` |
+| `order_id` | VARCHAR | Order that the line belongs to | `O0001` |
+| `product_id` | VARCHAR | Product sold, see `products.product_id` | `P05` |
 | `sale_date` | DATE | Date of the sale (`YYYY-MM-DD`) | `2026-10-01` |
-| `quantity` | INTEGER | Number of units on the line | `1` |
-| `unit_price` | DECIMAL(10,2) | List price of one unit, before discount | `12.00` |
-| `discount_amount` | DECIMAL(10,2) | Discount for the whole line (not per unit) | `1.20` |
+| `quantity` | INTEGER | Number of units on the line | `3` |
+| `unit_price` | DECIMAL(10,2) | List price of one unit, before discount | `80.00` |
+| `discount_amount` | DECIMAL(10,2) | Discount for the whole line (not per unit) | `12.00` |
 | `refund_amount` | DECIMAL(10,2) | Amount refunded for the whole line (not per unit); attributed to the original `sale_date` | `0.00` |
 
 Refunds are attributed to the `sale_date` of the original sale, not to the day the money was returned (a simplification).
@@ -46,7 +46,7 @@ Agents read these formulas in the `sales` table description returned by `list_ta
 
 A total over many lines is the sum of the per-line values.
 
-Worked example, line `S0003`: `gross_revenue = 1 * 12.00 = 12.00`; `net_revenue = 12.00 - 1.20 - 0.00 = 10.80`.
+Worked example, line `S0001`: `gross_revenue = 3 * 80.00 = 240.00`; `net_revenue = 240.00 - 12.00 - 0.00 = 228.00`.
 
 ```sql
 SELECT p.category,
