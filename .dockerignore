@@ -1,5 +1,6 @@
 tests/
 scripts/spike_mcp.py
+scripts/generate_fixture.py
 .env
 .venv/
 .git/

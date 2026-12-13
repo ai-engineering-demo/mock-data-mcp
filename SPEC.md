@@ -71,7 +71,7 @@ final-sub/
 ```
 
 Do **not** create: an expected-answers file (it lives in `final-main/eval/`), a separate API doc (README covers it), any web UI, any auth module.
-`.dockerignore` must exclude `tests/`, `scripts/spike_mcp.py`, `.env`, `.venv/`, `.git/`.
+`.dockerignore` must exclude `tests/`, `scripts/spike_mcp.py`, `scripts/generate_fixture.py` (it shows how the data was built; G6), `.env`, `.venv/`, `.git/`.
 
 ## 2. Configuration
 
@@ -137,7 +137,7 @@ Not applicable. Note for final-main: tool descriptions and result size are the o
 - October and November of the same year, about 150 rows per month (excluding the duplicate).
 - Without the duplicate: November `net_revenue` is 10–20% lower than October.
 - Decomposition `Δnet = Δgross − Δdiscount − Δrefund` (Nov minus Oct): the discount increase accounts for ≥ 60% of the net decline; `|Δgross|` ≤ 5% of October gross; refunds nonzero in both months and differ by ≤ 15%.
-- Exactly one row in October duplicated exactly (same `sale_id` and all values). With it, the naive Oct→Nov decline is visibly larger than without it.
+- Exactly one row in October duplicated exactly (same `sale_id` and all values), placed in the middle part of October (not among the first or last rows of the file). With it, the naive Oct→Nov net decline is at least 2 percentage points larger than without it.
 - No other duplicate `sale_id`, no nulls.
 
 **`db.py`**: at startup, create a DuckDB file in a temp directory, load both CSVs with explicit column types, close. Reopen **read-only**, then apply verified settings: external access disabled, configuration locked. Expose one function to get the connection. If loading fails, the app fails to start with a clear log message.

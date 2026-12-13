@@ -78,6 +78,22 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Combining lifespans | Enter the MCP session manager inside the FastAPI lifespan: `async with mcp_server.session_manager.run(): yield`. The docs pattern for two MCP servers uses one `AsyncExitStack`. Run end to end: see B.1. | docs run/asgi; facts above |
 | Lifespan dependencies | `Depends(dependency, *, use_cache=True, scope: Literal['function','request','lifespan'] \| None = None, max_concurrency=None)`; `scope="lifespan"` runs once at startup, cleanup at shutdown. FastAPI merges these with `lifespan=` via `_merge_lifespan_context`. Not needed for this project. | `inspect.signature(fastapi.Depends)`; `applications.py:1021`; `SP/fastapi/routing.py:254` |
 
+### A.5 pandas 3.1.2 / pytest 9.2.0 (used by `tests/test_fixture.py`)
+
+| Fact | Detail | Proof |
+| --- | --- | --- |
+| Read CSV | `pd.read_csv(filepath_or_buffer, *, ..., dtype=None, ..., parse_dates=...)` | `inspect.signature(pd.read_csv)`; used in the passing test |
+| Duplicate rows | `DataFrame.duplicated(subset=None, keep='first')`; `DataFrame.drop_duplicates(subset=None, *, keep='first', inplace=..., ignore_index=False)` | `inspect.signature` |
+| Grouping | `DataFrame.groupby(by=None, ..., as_index=True, sort=True, ...)`; `DataFrameGroupBy.sum(numeric_only=False, ...)`, `.nunique(dropna=True)` | `inspect.signature` |
+| Checks | `DataFrame.isna()`, `Series.isin(values)`, `Series.nunique(dropna=True)` | `inspect.signature` |
+| pytest fixture | `pytest.fixture(fixture_function=None, *, scope='function', params=None, autouse=False, ids=None, name=None)` | `inspect.signature(pytest.fixture)` |
+
+## Open issues
+
+| Issue | Detail | Needed in |
+| --- | --- | --- |
+| Generator must not reach the image (G6) | `scripts/generate_fixture.py` shows how the seed data was built. SPEC 1 and `.dockerignore` now exclude it; stage 6 must still confirm it is absent from the image file list. | stage 6 |
+
 ## Part B: runtime spike results (stage 2)
 
 **What:** results of `scripts/spike_mcp.py`, run with `.venv/bin/python scripts/spike_mcp.py all` (`MOCK_PORT` unset so default 8000, bind `127.0.0.1`). Checks 1–3 (B.1–B.3; timings below are from the first run, exit 0, 4.2 s) were the stage 2 scope; checks 4–5 (B.5–B.6) were added after review. Latest run of all five: `SUMMARY: ['PASS', 'PASS', 'PASS', 'PASS', 'PASS']`, exit 0, 4.3 s. The script prints the local home directory as `<home>` (function `mask_home`), so messages below show `<home>`. **Why:** SPEC 0.2 rule 2 forbids assuming runtime behavior. **Impact:** stages 4–6 build on these results; timings are from one run on the dev host and are indicative only.
