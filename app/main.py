@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="Mock Data Platform", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, rest.request_validation_error)
+    app.add_middleware(rest.RequestStartMiddleware)
     app.include_router(rest.router)
     app.mount("/", mcp_app)
     return app
@@ -48,7 +49,9 @@ app = create_app()
 
 
 def main() -> None:
-    logging.basicConfig(level=settings.log_level, stream=sys.stdout, format=LOG_FORMAT)
+    # force=True: MCPServer.__init__ already called basicConfig (INFO, stderr) at import time,
+    # so a plain basicConfig here would be ignored (verified_facts A.3).
+    logging.basicConfig(level=settings.log_level, stream=sys.stdout, format=LOG_FORMAT, force=True)
     uvicorn.run(app, host=LISTEN_HOST, port=settings.mock_port, log_level=settings.log_level.lower())
 
 

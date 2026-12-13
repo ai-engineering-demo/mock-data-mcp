@@ -1,12 +1,14 @@
 """FastAPI routes that call data_service (SPEC 3.4 rest.py, assignment section 4)."""
 
 import logging
+from time import perf_counter
 from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import data_service, sql_guard
 
@@ -19,6 +21,19 @@ router = APIRouter()
 
 class QueryRequest(BaseModel):
     sql: str
+
+
+class RequestStartMiddleware:
+    """Store the request start time, so the malformed-request log line can report duration."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            # Servers give each request its own copy of scope["state"].
+            scope.setdefault("state", {})["start_time"] = perf_counter()
+        await self.app(scope, receive, send)
 
 
 def _response(result: dict[str, Any], unknown_table_is_404: bool = False) -> JSONResponse:
@@ -40,11 +55,11 @@ async def request_validation_error(request: Request, exc: Exception) -> JSONResp
         f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in errors
     )
     logger.info(
-        "interface=%s operation=%s %s status=%s",
+        "interface=%s operation=%s status=%s duration_ms=%.1f",
         INTERFACE,
-        request.method,
-        request.url.path,
+        f"{request.method} {request.url.path}",
         data_service.INVALID_ARGUMENT,
+        (perf_counter() - request.state.start_time) * 1000,
     )
     body = {
         "ok": False,

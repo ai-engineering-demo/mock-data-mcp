@@ -32,7 +32,12 @@ INTERNAL_ERROR = "INTERNAL_ERROR"
 # Single source of descriptions; tests keep docs/data_dictionary.md in sync with it.
 TABLE_DESCRIPTIONS: dict[str, str] = {
     "products": "One row per product: identifier, name and category.",
-    "sales": "One row per order line (October and November 2026); money values in EUR.",
+    "sales": (
+        "One row per order line (October and November 2026); money values in EUR. "
+        "Per line: gross_revenue = quantity * unit_price; "
+        "net_revenue = quantity * unit_price - discount_amount - refund_amount. "
+        "Totals are sums of the per-line values."
+    ),
 }
 COLUMN_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "products": {
@@ -48,7 +53,10 @@ COLUMN_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "quantity": "Number of units on the line",
         "unit_price": "List price of one unit, before discount",
         "discount_amount": "Discount for the whole line (not per unit)",
-        "refund_amount": "Amount refunded for the whole line (not per unit)",
+        "refund_amount": (
+            "Amount refunded for the whole line (not per unit); "
+            "attributed to the original `sale_date`"
+        ),
     },
 }
 
@@ -169,7 +177,7 @@ def list_tables() -> dict[str, Any]:
 
 @_never_raise
 def get_table_schema(table: str) -> dict[str, Any]:
-    """Columns (name, DuckDB type, description) and total row count of one table."""
+    """Table description, columns (name, DuckDB type, description) and total row count."""
     if (error := _unknown_table(table)) is not None:
         return error
     _, described = _execute(f"DESCRIBE {table}")
@@ -179,7 +187,13 @@ def get_table_schema(table: str) -> dict[str, Any]:
         for name, col_type, *_ in described
     ]
     _, count_rows = _execute(f"SELECT count(*) FROM {table}")
-    return {"ok": True, "table": table, "columns": columns, "row_count": count_rows[0][0]}
+    return {
+        "ok": True,
+        "table": table,
+        "description": TABLE_DESCRIPTIONS[table],
+        "columns": columns,
+        "row_count": count_rows[0][0],
+    }
 
 
 @_never_raise

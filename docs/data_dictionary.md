@@ -29,13 +29,15 @@ The data is synthetic e-commerce data covering October and November 2026. All mo
 | `quantity` | INTEGER | Number of units on the line | `1` |
 | `unit_price` | DECIMAL(10,2) | List price of one unit, before discount | `12.00` |
 | `discount_amount` | DECIMAL(10,2) | Discount for the whole line (not per unit) | `1.20` |
-| `refund_amount` | DECIMAL(10,2) | Amount refunded for the whole line (not per unit) | `0.00` |
+| `refund_amount` | DECIMAL(10,2) | Amount refunded for the whole line (not per unit); attributed to the original `sale_date` | `0.00` |
 
 Refunds are attributed to the `sale_date` of the original sale, not to the day the money was returned (a simplification).
 
 ## Revenue measures
 
 These are not stored columns; compute them in a query.
+
+Agents read these formulas in the `sales` table description returned by `list_tables` and `get_table_schema` (REST `GET /tables`, `GET /tables/sales/schema`); see `TABLE_DESCRIPTIONS` in [app/data_service.py](../app/data_service.py).
 
 | Measure | Meaning | Formula per line |
 | --- | --- | --- |

@@ -150,11 +150,11 @@ Not applicable. Note for final-main: tool descriptions and result size are the o
 - Parse error → `PARSE_ERROR` with the parser message.
 
 **`data_service.py`**: four functions returning plain dicts:
-- Success: `{"ok": true, "columns": [...], "rows": [[...]], "row_count": int, "truncated": bool}` (schema returns `{"ok": true, "table", "columns": [{"name","type","description"}], "row_count"}`; list returns `{"ok": true, "tables": [{"name","description"}]}`).
+- Success: `{"ok": true, "columns": [...], "rows": [[...]], "row_count": int, "truncated": bool}` (schema returns `{"ok": true, "table", "description", "columns": [{"name","type","description"}], "row_count"}`; list returns `{"ok": true, "tables": [{"name","description"}]}`).
 - Failure: `{"ok": false, "error": {"code": str, "message": str}}`. Never raises to callers.
 - Error codes besides the `sql_guard` codes: `INVALID_ARGUMENT` (wrong argument type or range, e.g. sample `limit` outside `1..SAMPLE_MAX_ROWS`), `QUERY_TIMEOUT` (stopped after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other DuckDB error), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample → `TABLE_NOT_ALLOWED`.
 - Query execution wraps the validated SQL as `SELECT * FROM (<sql>) AS q LIMIT MAX_ROWS+1` to detect truncation; returns at most `MAX_ROWS` rows. Timeout per A4. Values JSON-safe (dates as ISO strings, decimals as float).
-- Column descriptions come from `data_dictionary.md` content kept in a small Python dict (single source: the dict; the markdown is generated or kept in sync by a test).
+- Table and column descriptions, including the revenue formulas, come from `data_dictionary.md` content kept in a small Python dict (single source: the dict; the markdown is generated or kept in sync by a test). Both `list_tables` and `get_table_schema` return the table description, so an agent sees the revenue formulas whichever tool it calls first.
 
 **`rest.py`**: routes per sub §4; HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
 

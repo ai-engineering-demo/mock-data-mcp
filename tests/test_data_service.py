@@ -190,6 +190,7 @@ def test_schema_types_and_row_count(seed_sales: pd.DataFrame) -> None:
     result = data_service.get_table_schema("sales")
     assert result["ok"] is True
     assert result["table"] == "sales"
+    assert result["description"] == data_service.TABLE_DESCRIPTIONS["sales"]
     assert result["row_count"] == len(seed_sales)
     columns = [(c["name"], c["type"]) for c in result["columns"]]
     assert columns == list(db.COLUMN_TYPES["sales"].items())
@@ -263,3 +264,21 @@ def test_descriptions_match_data_dictionary(table: str) -> None:
         for name, col_type in db.COLUMN_TYPES[table].items()
     ]
     assert dictionary_rows(table) == expected
+
+
+def dictionary_measures() -> dict[str, str]:
+    """{measure: formula} rows of the markdown table under '## Revenue measures'."""
+    section = DATA_DICTIONARY.read_text().split("## Revenue measures")[1].split("\n## ")[0]
+    measures = {}
+    for line in section.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 3 and cells[0].startswith("`"):
+            measures[cells[0].strip("`")] = cells[2].strip("`")
+    return measures
+
+
+def test_revenue_formulas_match_data_dictionary() -> None:
+    measures = dictionary_measures()
+    assert set(measures) == {"gross_revenue", "net_revenue"}
+    for measure, formula in measures.items():
+        assert f"{measure} = {formula}" in data_service.TABLE_DESCRIPTIONS["sales"]

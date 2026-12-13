@@ -17,14 +17,16 @@ INTERFACE = "mcp"
 SERVER_NAME = "mock-data-platform"
 
 LIST_TABLES_DESCRIPTION = (
-    "List the tables you can query (products, sales) with a short description of each. "
+    "List the tables you can query (products, sales) with a description of each "
+    "(grain, currency, revenue formulas). "
     "No arguments. Start here, then call get_table_schema. "
     'Example result: {"ok": true, "tables": [{"name": "products", "description": "..."}]}'
 )
 GET_TABLE_SCHEMA_DESCRIPTION = (
-    "Describe one table: every column with its DuckDB type and meaning, plus the total "
-    "row count. Allowed tables: products, sales; any other name returns error code "
-    'TABLE_NOT_ALLOWED. Example: get_table_schema(table="sales")'
+    "Describe one table: what one row means and the revenue formulas, every column with "
+    "its DuckDB type and meaning, plus the total row count. Allowed tables: products, "
+    "sales; any other name returns error code TABLE_NOT_ALLOWED. "
+    'Example: get_table_schema(table="sales")'
 )
 
 
