@@ -34,6 +34,14 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Load CSV with explicit types | SQL: `CREATE TABLE t AS SELECT * FROM read_csv('t.csv', header=true, columns={'a':'INTEGER','b':'VARCHAR','d':'DATE'})`; `DESCRIBE t` returned `a INTEGER, b VARCHAR, d DATE` | probe command |
 | Interrupt a running query | `DuckDBPyConnection.interrupt(self) -> None`, docstring "Interrupt pending operations". Also `query_progress` exists. Stopping a query running in another thread and the exception raised: see B.3. | `duckdb.DuckDBPyConnection.interrupt.__doc__`; `dir(...)` |
 | Type stubs | Shipped as `SP/_duckdb-stubs/` (no `.pyi` next to `duckdb/__init__.py`). | `ls SP` |
+| Run a query and read results | `DuckDBPyConnection.execute(self, query: object, parameters: object \| None = None) -> DuckDBPyConnection` returns the same connection; then `con.description` (list of 7-tuples, `[0]` is the column name) and `con.fetchall(self) -> list` (list of tuples). Also `fetchmany(self, size: int = 1) -> list`, `close(self) -> None`. | docstrings (`inspect.signature` fails on these nanobind methods); stage 4 probe command (Stage report) |
+| Python value types | `DATE` → `datetime.date`, `DECIMAL(10,2)` → `decimal.Decimal`, `INTEGER` → `int`, `VARCHAR` → `str`. `SELECT 1/0` returns `inf` (a float JSON cannot hold). | stage 4 probe command (Stage report) |
+| `DESCRIBE <table>` | Columns `column_name, column_type, null, key, default, extra`; `column_type` is a string such as `DECIMAL(10,2)`. | stage 4 probe command (Stage report) |
+| ORDER BY in a wrapped query | `SELECT * FROM (\n<query ORDER BY sale_id DESC>\n) AS q LIMIT 3` kept the inner order (`S0298, S0297, S0296`). | stage 4 probe command (Stage report); `tests/test_data_service.py::test_order_by_inside_query_is_kept` |
+| `interrupt()` with no query running | No effect on the next query (`SELECT 1` then returned `[(1,)]`). So a timeout timer that fires just after a query ends is harmless. | stage 4 probe command (Stage report) |
+| Exception classes | `duckdb.Error` is the base; `InterruptException` → `DatabaseError` → `Error`. Others seen: `CatalogException` (unknown table), `BinderException`, `ParserException`, `ConversionException`, `PermissionException`, `InvalidInputException`. | `duckdb.InterruptException.__mro__`; stage 4 probe command (Stage report) |
+| Files used as tables | `FROM 'data.csv'` **and** `FROM "data.csv"` (double quotes) are both treated as file scans; with external access off both fail with `PermissionException: ... Cannot access file "data.csv" ...`. | stage 4 probe command (Stage report) |
+| File readers are table functions | All `read_*` functions, `parquet_scan`, `parquet_*` metadata functions, `glob`, `sniff_csv`, `query`, `query_table` are `function_type='table'` in `duckdb_functions()`. Scalar use (`SELECT read_csv('x')`) fails with `BinderException: ... is a table function but it was used as a scalar function`. | `SELECT ... FROM duckdb_functions()`; stage 4 probe command (Stage report) |
 
 ### A.2 sqlglot 30.40.0
 
@@ -48,6 +56,13 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Table functions | `FROM read_csv(...)` gives a `Table` with `.name == ''` and `.this` of type `ReadCSV`; `read_parquet` gives `ReadParquet`; `my_func(1)` gives `Anonymous`. | probe command |
 | Parse errors | `sqlglot.errors.ParseError`; `"SELECT ("` raises `ParseError: Required keyword: 'this' missing for <class 'sqlglot.expressions.core.Paren'>. Line 1, Col: 8.` | probe command |
 | Invalid SQL that parses | `"SELEC * FRM"` does **not** raise; it parses to `exp.Mul` (not a `Query`). | probe command |
+| More statement types | `UPDATE`→`Update`, `DELETE`→`Delete`, `CREATE`→`Create`, `DESCRIBE`→`Describe`, `SHOW`→`Show`, `SUMMARIZE`→`Summarize`, `INSTALL`→`Install`; `LOAD httpfs` and `CALL ...` fall back to `Command` (with a logged warning). None is an `exp.Query`; `FROM sales` (FROM-first) parses to `Select`. `EXPORT DATABASE 'x'` raises `ParseError`. | stage 4 probe command (Stage report) |
+| Comment after the last `;` | `"SELECT 1; -- c"` parses to `[Select, Semicolon]`; the `exp.Semicolon` node only holds the comment. `"SELECT 1;\n"` gives `[Select]`; `"  ;  ;"` gives `[None, None]`. | stage 4 probe command (Stage report) |
+| Quoted names | `FROM 'data.csv'`, `FROM "data.csv"` and `FROM "sales"` all give `Table` with `Identifier(quoted=True)`; the AST cannot tell a string from a quoted identifier. Unquoted `SALES` keeps its case in `.name`. | stage 4 probe command (Stage report) |
+| Qualified names | `FROM main.sales` gives `Table(name='sales', db='main')`; `.db` and `.catalog` are `''` when absent. | stage 4 probe command (Stage report) |
+| Function names | `exp.Anonymous` → `.name` (e.g. `read_text`); typed classes → `.sql_name()` (`ReadCSV` → `READ_CSV`, `ReadParquet` → `READ_PARQUET`). In FROM, `range(3)` becomes `GenerateSeries`; `read_csv_auto`, `read_json`, `read_text`, `read_blob`, `parquet_scan`, `glob`, `sniff_csv`, `query`, `query_table`, `duckdb_settings` are `Anonymous`. | stage 4 probe command (Stage report) |
+| Tokenizer errors | `"SELECT 'abc"` raises `sqlglot.errors.TokenError` (`Error tokenizing ...`), not `ParseError`; both subclass `SqlglotError`. `ParseError.errors` is a list of dicts with `description`, `line`, `col` (`str(ParseError)` contains ANSI underline codes). | `ParseError.__mro__`; stage 4 probe command (Stage report) |
+| Tokenize | `sqlglot.tokenize(sql, read=None, dialect=None) -> list[Token]`; `Token.token_type` (`sqlglot.tokens.TokenType.SEMICOLON` for `;`), `Token.start` is the character index. Comments are not tokens; `';'` inside a string is a `STRING` token. | `inspect.signature`; stage 4 probe command (Stage report) |
 
 ### A.3 mcp 2.3.0 (official Python SDK)
 
@@ -93,6 +108,9 @@ All eight versions equal the newest on PyPI at install time (`pip index versions
 | Issue | Detail | Needed in |
 | --- | --- | --- |
 | Generator must not reach the image (G6) | `scripts/generate_fixture.py` shows how the seed data was built. SPEC 1 and `.dockerignore` now exclude it; stage 6 must still confirm it is absent from the image file list. | stage 6 |
+| Error codes not named in SPEC | `data_service` adds `INVALID_ARGUMENT` (bad `sql`/`limit` type or range), `QUERY_TIMEOUT` (interrupted after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other `duckdb.Error`), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample returns `TABLE_NOT_ALLOWED` (same code as `sql_guard`). Stage 5 maps `TABLE_NOT_ALLOWED` from schema/sample to HTTP 404 (SPEC 3.4 `rest.py`). | stage 5 |
+| Sample `limit` out of range | `get_table_sample` returns `INVALID_ARGUMENT` for `limit` outside `1..SAMPLE_MAX_ROWS` instead of clamping it. | stage 5 |
+| One shared connection | `data_service` serializes all DuckDB calls with one `threading.Lock` (one connection, timeout via `interrupt()` on it). Concurrent requests wait for each other. | stage 5 |
 
 ## Part B: runtime spike results (stage 2)
 
