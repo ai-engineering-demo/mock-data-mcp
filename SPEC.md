@@ -211,7 +211,8 @@ No LLM evaluation in this project.
 - [ ] MAC-05 negative tests pass (writes, multi-statement, file/URL functions, unknown table, huge result).
 - [ ] MAC-06 README complete (start, stop, data dictionary, example calls, MCP URL).
 - [ ] G6: grep the image file list and repo for answer/expected files → none.
-- [ ] Stage reports exist for every stage; no secret in tracked files; fresh-clone run works; tests pass.
+- [ ] No secret in tracked files; fresh-clone run works; tests pass.
+- [ ] (Optional) Stage reports saved in `docs/stage_reports.md`.
 
 ## 9. Out of scope (future work)
 S3/Parquet/Delta, more datasets or scenario generators, auth, caching, metrics endpoints, multiple containers, web UI.

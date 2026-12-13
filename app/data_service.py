@@ -46,7 +46,7 @@ COLUMN_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "category": "Product category",
     },
     "sales": {
-        "sale_id": "Identifier of the order line; intended to be unique",
+        "sale_id": "Unique identifier of the order line",
         "order_id": "Order that the line belongs to",
         "product_id": "Product sold, see `products.product_id`",
         "sale_date": "Date of the sale (`YYYY-MM-DD`)",

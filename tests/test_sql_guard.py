@@ -44,6 +44,11 @@ FILE_OR_FUNCTION_SOURCES = [
     "SELECT read_csv('x.csv')",
     "SELECT * FROM range(10)",
     "SELECT * FROM duckdb_settings()",
+    "SELECT * FROM unnest([1, 2, 3])",
+    "SELECT * FROM unnest([1, 2]) AS t(x)",
+    "SELECT * FROM products, LATERAL unnest([1, 2])",
+    "SELECT * FROM products JOIN unnest([1]) AS u ON true",
+    "SELECT * FROM products, unnest([1, 2])",
 ]
 
 UNKNOWN_TABLES = [

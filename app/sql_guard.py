@@ -66,6 +66,12 @@ def _check_functions(tree: exp.Expr) -> GuardResult | None:
         if not isinstance(table.this, exp.Identifier):
             source = table.this.sql(dialect="duckdb")
             return _reject(FUNCTION_NOT_ALLOWED, f"Table functions are not allowed: {source}")
+    # sqlglot parses unnest in FROM/JOIN/LATERAL as exp.Unnest, not exp.Table
+    # (verified_facts A); a scalar unnest in the select list is a different node.
+    unnest = tree.find(exp.Unnest)
+    if unnest is not None:
+        source = unnest.sql(dialect="duckdb")
+        return _reject(FUNCTION_NOT_ALLOWED, f"Table functions are not allowed: {source}")
     for func in tree.find_all(exp.Func):
         name = _function_name(func)
         if _is_file_reader(name):

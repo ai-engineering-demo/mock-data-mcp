@@ -104,7 +104,7 @@ curl -s http://127.0.0.1:8000/tables/sales/schema
 ```
 
 ```json
-{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Identifier of the order line; intended to be unique"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
+{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Unique identifier of the order line"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
 ```
 
 Sample rows:
@@ -208,7 +208,7 @@ row_count: 8 (truncated: False)
 ```
 
 ```text
-151 passed in 3.00s
+156 passed in 3.04s
 ```
 
 The tests run on the host and do not need the container. The time differs between runs.
@@ -227,8 +227,7 @@ Error codes: `MULTIPLE_OR_EMPTY`, `NOT_READ_ONLY`, `TABLE_NOT_ALLOWED`, `FUNCTIO
 
 ### Known limitations
 
-- **`unnest` in `FROM` is accepted.** The SQL check rejects other table functions, but `SELECT * FROM unnest([1,2,3])` returns 3 rows. `unnest` reads no file or table.
-- **One query can use all the container memory**, for example `unnest` over a very large range. Neither the timeout nor DuckDB's own memory setting prevents this. The kernel then kills the container and Docker restarts it; requests in progress are lost and the killed call leaves no log line. See [docs/verified_facts.md](docs/verified_facts.md), Part C.
+- **One query can use all the container memory.** This was measured with `unnest(range(2000000000))` in `FROM`, which the SQL check now rejects (`FUNCTION_NOT_ALLOWED`). List functions in the select list, such as `SELECT unnest(range(n))`, still pass the check; that form was not measured. Neither the timeout nor DuckDB's own memory setting prevents this. The kernel then kills the container and Docker restarts it; requests in progress are lost and the killed call leaves no log line. See [docs/verified_facts.md](docs/verified_facts.md), Part C.
 - **One shared database connection:** queries run one at a time, so a request waits for the one before it.
 - **No authentication.** The service is meant for the local host only.
 
