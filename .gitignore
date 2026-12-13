@@ -19,3 +19,10 @@ __pycache__/
 .DS_Store
 .env
 outputs/run_*/
+
+# Generated outputs (SPEC 0.1 rule 4)
+*.duckdb
+*.duckdb.wal
+*.log
+logs/
+.pytest_cache/

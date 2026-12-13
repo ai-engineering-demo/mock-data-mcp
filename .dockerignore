@@ -1,0 +1,7 @@
+tests/
+scripts/spike_mcp.py
+.env
+.venv/
+.git/
+__pycache__/
+*.pyc

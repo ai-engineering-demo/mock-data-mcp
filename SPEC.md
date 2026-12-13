@@ -85,7 +85,7 @@ LOG_LEVEL=INFO
 ```
 `config.py`: read env once, validate types and ranges (port 1024–65535, positive ints), fail with a clear message. No other module reads env directly.
 
-`requirements.txt`: only what is used, pinned after stage 1. Expected: `duckdb`, `sqlglot`, `fastapi`, `uvicorn`, `mcp` (official Python SDK), `pandas` (fixture generator and tests only), `pytest`, `httpx`. Python 3.12. Add nothing else without asking.
+`requirements.txt`: only what is used, pinned after stage 1. Expected: `duckdb`, `sqlglot`, `fastapi`, `uvicorn`, `mcp` (official Python SDK), `pandas` (fixture generator and tests only), `pytest`, `httpx`. Python 3.14. Add nothing else without asking.
 
 ## 3. Design
 
