@@ -11,6 +11,8 @@ README.sub.md
 docs/*.sub.md
 # docs can include e.g., architecture.md, pipeline-reference.md
 
+CLAUDE.md
+
 __pycache__/
 .venv/
 *.pyc
