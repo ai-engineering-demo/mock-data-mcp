@@ -144,14 +144,15 @@ Not applicable. Note for final-main: tool descriptions and result size are the o
 
 **`sql_guard.py`**: `validate(sql: str) -> GuardResult(ok, code, message)`. Rules:
 - Exactly one statement; empty or multiple → `MULTIPLE_OR_EMPTY`.
-- Root must be a SELECT query (SELECT, WITH…SELECT, UNION of SELECTs) → else `NOT_READ_ONLY`.
+- Root must be a SELECT query (SELECT, WITH…SELECT, UNION of SELECTs), and no INSERT/UPDATE/DELETE anywhere in the tree (e.g. inside a CTE) → else `NOT_READ_ONLY`.
 - Every table reference is `products`, `sales` or a CTE defined in the same query → else `TABLE_NOT_ALLOWED`.
-- No table functions or file/URL readers (e.g. `read_csv`, `read_parquet`, any string used as a table) and no denylisted functions verified in stage 1 → `FUNCTION_NOT_ALLOWED`.
+- No table functions, and no file/URL readers anywhere in the query (the readers listed in `docs/verified_facts.md` A.1, e.g. `read_csv`, `read_parquet`; any string used as a table) → `FUNCTION_NOT_ALLOWED`.
 - Parse error → `PARSE_ERROR` with the parser message.
 
 **`data_service.py`**: four functions returning plain dicts:
 - Success: `{"ok": true, "columns": [...], "rows": [[...]], "row_count": int, "truncated": bool}` (schema returns `{"ok": true, "table", "columns": [{"name","type","description"}], "row_count"}`; list returns `{"ok": true, "tables": [{"name","description"}]}`).
 - Failure: `{"ok": false, "error": {"code": str, "message": str}}`. Never raises to callers.
+- Error codes besides the `sql_guard` codes: `INVALID_ARGUMENT` (wrong argument type or range, e.g. sample `limit` outside `1..SAMPLE_MAX_ROWS`), `QUERY_TIMEOUT` (stopped after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other DuckDB error), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample → `TABLE_NOT_ALLOWED`.
 - Query execution wraps the validated SQL as `SELECT * FROM (<sql>) AS q LIMIT MAX_ROWS+1` to detect truncation; returns at most `MAX_ROWS` rows. Timeout per A4. Values JSON-safe (dates as ISO strings, decimals as float).
 - Column descriptions come from `data_dictionary.md` content kept in a small Python dict (single source: the dict; the markdown is generated or kept in sync by a test).
 
@@ -167,6 +168,7 @@ See `mcp_server.py`. Least privilege: no write, no file, no network tools. Error
 ### 3.6 Guards
 - Validation (sql_guard) + isolation (read-only connection, settings locked) + limits (rows, timeout).
 - Container: non-root user, port published on `127.0.0.1` only, `read_only: true` root filesystem with a tmpfs for the DuckDB temp dir if verified to work; otherwise document.
+- Container memory limit (`mem_limit`) and a restart policy, so one query that exhausts memory kills only the mock container, not other processes on the shared host (the timeout does not prevent it; `docs/verified_facts.md` open issues). Stage 6 picks the value and verifies: normal queries pass, an oversized query kills only the container, and it restarts.
 - Prompt-injection exposure: none inside this project (no model). Data values are returned as data.
 
 ### 3.7 Logging

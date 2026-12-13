@@ -19,6 +19,10 @@ FILE_READER_PREFIXES = ("read_", "parquet_")
 # A table name containing any of these is treated as a file path or URL (replacement scan).
 PATH_CHARACTERS = ("/", "\\", ".", ":")
 
+# Writes that can hide inside a SELECT root, e.g. in a CTE. Listed explicitly because
+# exp.Insert does not subclass exp.DML (verified_facts A.2).
+WRITE_STATEMENTS = (exp.Insert, exp.Update, exp.Delete)
+
 OK = "OK"
 MULTIPLE_OR_EMPTY = "MULTIPLE_OR_EMPTY"
 NOT_READ_ONLY = "NOT_READ_ONLY"
@@ -131,6 +135,13 @@ def validate(sql: str) -> GuardResult:
             NOT_READ_ONLY,
             f"Only SELECT queries are allowed (SELECT, WITH ... SELECT, UNION); "
             f"got {type(tree).__name__}",
+        )
+    nested_write = tree.find(*WRITE_STATEMENTS)
+    if nested_write is not None:
+        return _reject(
+            NOT_READ_ONLY,
+            f"Data-modifying statements are not allowed anywhere in the query; "
+            f"found {type(nested_write).__name__}",
         )
 
     rejection = _check_functions(tree) or _check_tables(tree)

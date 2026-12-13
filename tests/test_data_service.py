@@ -138,6 +138,7 @@ def test_slow_query_times_out_and_connection_still_works(monkeypatch: pytest.Mon
         ("COPY sales TO 'out.csv'", sql_guard.NOT_READ_ONLY),
         ("PRAGMA database_list", sql_guard.NOT_READ_ONLY),
         ("SET threads = 1", sql_guard.NOT_READ_ONLY),
+        ("WITH x AS (DELETE FROM sales RETURNING *) SELECT * FROM x", sql_guard.NOT_READ_ONLY),
         ("SELECT 1; DROP TABLE sales", sql_guard.MULTIPLE_OR_EMPTY),
         ("", sql_guard.MULTIPLE_OR_EMPTY),
         ("SELECT * FROM read_csv('/etc/passwd')", sql_guard.FUNCTION_NOT_ALLOWED),

@@ -71,6 +71,22 @@ def test_write_and_admin_statements_rejected(sql: str) -> None:
 
 @pytest.mark.parametrize(
     "sql",
+    [
+        "WITH x AS (DELETE FROM sales RETURNING *) SELECT * FROM x",
+        "WITH x AS (INSERT INTO sales (sale_id) VALUES ('S9') RETURNING *) SELECT * FROM x",
+        "WITH x AS (UPDATE sales SET quantity = 0 RETURNING *) SELECT * FROM x",
+        "SELECT * FROM sales WHERE sale_id IN "
+        "(WITH d AS (DELETE FROM sales RETURNING sale_id) SELECT sale_id FROM d)",
+    ],
+)
+def test_writes_nested_in_select_rejected(sql: str) -> None:
+    result = validate(sql)
+    assert not result.ok
+    assert result.code == sql_guard.NOT_READ_ONLY
+
+
+@pytest.mark.parametrize(
+    "sql",
     ["SELECT 1; DROP TABLE sales", "SELECT 1; SELECT 2", "", ";", "  ;  ;", "-- only a comment"],
 )
 def test_multiple_or_empty_statements_rejected(sql: str) -> None:
