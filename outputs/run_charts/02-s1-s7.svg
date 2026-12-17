@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="685" viewBox="0 0 1040 685" font-family="Arial, sans-serif">
+<title>Why did net revenue fall in November?</title><desc>Higher discounts led the overall decline. Fewer units sold led the decline in Sports.</desc>
+<rect x="0" y="0" width="1040.00" height="685" fill="#ffffff"/>
+<text x="40" y="40" text-anchor="start" fill="#00786e" font-size="16" font-weight="700">MOCK DATA MCP    /    SYNTHETIC SALES    /    OCT–NOV 2026</text>
+<text x="40" y="91" text-anchor="start" fill="#142f48" font-size="36" font-weight="700">Why did net revenue fall in November?</text>
+<text x="40" y="129" text-anchor="start" fill="#496075" font-size="21" font-weight="400">Higher discounts led the overall decline. Fewer units sold led the decline in Sports.</text>
+<text x="40" y="343" text-anchor="start" fill="#496075" font-size="19" font-weight="700">Effect on net revenue    /    − reduces revenue     + increases revenue</text>
+<text x="40" y="400" text-anchor="start" fill="#142f48" font-size="21" font-weight="700">Gross revenue</text>
+<text x="40" y="455" text-anchor="start" fill="#142f48" font-size="21" font-weight="700">Discounts</text>
+<text x="40" y="510" text-anchor="start" fill="#142f48" font-size="21" font-weight="700">Refunds</text>
+<text x="40" y="572" text-anchor="start" fill="#142f48" font-size="22" font-weight="700">Net change</text>
+<rect x="245" y="162" width="365.00" height="136" fill="#edf3f7"/>
+<text x="261" y="195" text-anchor="start" fill="#00786e" font-size="22" font-weight="700">S1   /   All categories</text>
+<text x="261" y="237" text-anchor="start" fill="#142f48" font-size="23" font-weight="700">€9,644.40 → €8,065.35</text>
+<text x="261" y="274" text-anchor="start" fill="#496075" font-size="19" font-weight="400">280 → 263</text>
+<rect x="418" y="366" width="1.00" height="162" fill="#afbdca"/>
+<rect x="342.87280680899624" y="382" width="75.13" height="18" fill="#b44029"/>
+<text x="594" y="400" text-anchor="end" fill="#b44029" font-size="21" font-weight="700">−€500.00</text>
+<rect x="260.0" y="437" width="158.00" height="18" fill="#b44029"/>
+<text x="594" y="455" text-anchor="end" fill="#b44029" font-size="21" font-weight="700">−€1,051.55</text>
+<rect x="413.8680043744948" y="492" width="4.13" height="18" fill="#b44029"/>
+<text x="594" y="510" text-anchor="end" fill="#b44029" font-size="21" font-weight="700">−€27.50</text>
+<rect x="245" y="539" width="365.00" height="49" fill="#edf3f7"/>
+<text x="594" y="572" text-anchor="end" fill="#142f48" font-size="24" font-weight="700">−€1,579.05</text>
+<rect x="635" y="162" width="365.00" height="136" fill="#edf3f7"/>
+<text x="651" y="195" text-anchor="start" fill="#00786e" font-size="22" font-weight="700">S7   /   Sports</text>
+<text x="651" y="237" text-anchor="start" fill="#142f48" font-size="23" font-weight="700">€1,591.00 → €955.75</text>
+<text x="651" y="274" text-anchor="start" fill="#496075" font-size="19" font-weight="400">55 → 36</text>
+<rect x="808" y="366" width="1.00" height="162" fill="#afbdca"/>
+<rect x="710.3346488516951" y="382" width="97.67" height="18" fill="#b44029"/>
+<text x="984" y="400" text-anchor="end" fill="#b44029" font-size="21" font-weight="700">−€650.00</text>
+<rect x="808" y="437" width="6.35" height="18" fill="#00786e"/>
+<text x="984" y="455" text-anchor="end" fill="#00786e" font-size="21" font-weight="700">+€42.25</text>
+<rect x="803.8680043744948" y="492" width="4.13" height="18" fill="#b44029"/>
+<text x="984" y="510" text-anchor="end" fill="#b44029" font-size="21" font-weight="700">−€27.50</text>
+<rect x="635" y="539" width="365.00" height="49" fill="#edf3f7"/>
+<text x="984" y="572" text-anchor="end" fill="#142f48" font-size="24" font-weight="700">−€635.25</text>
+<text x="40" y="195" text-anchor="start" fill="#496075" font-size="20" font-weight="700">Oct → Nov</text>
+<text x="40" y="237" text-anchor="start" fill="#496075" font-size="20" font-weight="400">Net revenue</text>
+<text x="40" y="274" text-anchor="start" fill="#496075" font-size="20" font-weight="400">Units sold</text>
+<rect x="40" y="618" width="960.00" height="1" fill="#cad7df"/>
+<text x="40" y="659" text-anchor="start" fill="#496075" font-size="18" font-weight="400">Count S0110 once to exclude €240.00 from October. Sports is included in the overall total.</text>
+</svg>

@@ -19,6 +19,7 @@ __pycache__/
 .DS_Store
 .env
 outputs/run_*/
+!outputs/run_charts/
 
 # Generated outputs (SPEC 0.1 rule 4)
 *.duckdb

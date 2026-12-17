@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="496" viewBox="0 0 1040 496" font-family="Arial, sans-serif">
+<title>How one order line becomes net revenue</title><desc>Match product_id in sales and products to find the product and its category.</desc>
+<rect x="0" y="0" width="1040.00" height="496" fill="#ffffff"/>
+<text x="40" y="40" text-anchor="start" fill="#00786e" font-size="16" font-weight="700">MOCK DATA MCP    /    SYNTHETIC SALES    /    OCT–NOV 2026</text>
+<text x="40" y="91" text-anchor="start" fill="#142f48" font-size="36" font-weight="700">How one order line becomes net revenue</text>
+<text x="40" y="129" text-anchor="start" fill="#496075" font-size="21" font-weight="400">Match product_id in sales and products to find the product and its category.</text>
+<rect x="40" y="162" width="405.00" height="102" fill="#edf3f7"/>
+<text x="60" y="202" text-anchor="start" fill="#142f48" font-size="23" font-weight="700">sales   /   S0001</text>
+<text x="60" y="239" text-anchor="start" fill="#142f48" font-size="21" font-weight="400">2026-10-01    ·    3 units × €80.00</text>
+<rect x="595" y="162" width="405.00" height="102" fill="#edf3f7"/>
+<text x="615" y="202" text-anchor="start" fill="#142f48" font-size="23" font-weight="700">products   /   Coffee Maker</text>
+<text x="615" y="239" text-anchor="start" fill="#142f48" font-size="21" font-weight="400">Home &amp; Kitchen</text>
+<rect x="445" y="212" width="150.00" height="2" fill="#00786e"/>
+<rect x="477" y="190" width="86.00" height="46" fill="#00786e"/>
+<text x="520" y="221" text-anchor="middle" fill="#ffffff" font-size="23" font-weight="700">P05</text>
+<text x="145" y="323" text-anchor="middle" fill="#496075" font-size="21" font-weight="400">Gross revenue</text>
+<text x="145" y="376" text-anchor="middle" fill="#142f48" font-size="32" font-weight="700">€240.00</text>
+<text x="395" y="323" text-anchor="middle" fill="#496075" font-size="21" font-weight="400">Discount</text>
+<text x="395" y="376" text-anchor="middle" fill="#142f48" font-size="32" font-weight="700">€12.00</text>
+<text x="270" y="374" text-anchor="middle" fill="#496075" font-size="32" font-weight="400">−</text>
+<text x="645" y="323" text-anchor="middle" fill="#496075" font-size="21" font-weight="400">Refund</text>
+<text x="645" y="376" text-anchor="middle" fill="#142f48" font-size="32" font-weight="700">€0.00</text>
+<text x="520" y="374" text-anchor="middle" fill="#496075" font-size="32" font-weight="400">−</text>
+<text x="895" y="323" text-anchor="middle" fill="#496075" font-size="21" font-weight="400">Net revenue</text>
+<text x="895" y="376" text-anchor="middle" fill="#00786e" font-size="32" font-weight="700">€228.00</text>
+<text x="770" y="374" text-anchor="middle" fill="#496075" font-size="32" font-weight="400">=</text>
+<rect x="40" y="429" width="960.00" height="1" fill="#cad7df"/>
+<text x="40" y="470" text-anchor="start" fill="#496075" font-size="18" font-weight="400">Subtract the discount and refund once per line, even when the customer buys several units.</text>
+</svg>

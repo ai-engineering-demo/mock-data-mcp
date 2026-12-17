@@ -203,6 +203,16 @@ tools (4): list_tables, get_table_schema, get_table_sample, execute_readonly_que
 row_count: 8 (truncated: False)
 ```
 
+## Preview the sales data
+
+From the project root, run [export_charts.py](scripts/export_charts.py) with the local Python 3.14 environment. It reads both [seed CSVs](data/seed/) directly and needs no running container.
+
+```bash
+.venv/bin/python scripts/export_charts.py
+```
+
+Open the two SVGs in `outputs/run_charts/`. `01-order-line.svg` shows how to calculate net revenue for one sale. `02-s1-s7.svg` compares all categories (S1) with Sports (S7) after counting identical lines once. Bars show the effect on net revenue. For example, €42.25 less in Sports discounts adds €42.25 to net revenue.
+
 ## Tests
 
 ```bash
