@@ -1,7 +1,7 @@
-# SPEC.md: Mock Data Platform (final-sub)
+# SPEC.md: Mock Data Platform (mock-data-mcp)
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
-> Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that final-main can investigate it. `docs/assignment.md` (this project) and `../docs/assignment.md` (shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human.
+> Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that agentic-data-investigator can investigate it. `docs/assignment.md` (this project) and `../docs/assignment.md` (shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
@@ -37,7 +37,7 @@
 ## 1. Repository structure
 
 ```text
-final-sub/
+mock-data-mcp/
 ├── SPEC.md  PROMPTS.md  README.md
 ├── requirements.txt          # pinned, runtime only (installed in the image)
 ├── requirements-dev.txt      # -r requirements.txt + test/fixture tools (host only)
@@ -71,7 +71,7 @@ final-sub/
     └── test_mcp.py
 ```
 
-Do **not** create: an expected-answers file (it lives in `final-main/eval/`), a separate API doc (README covers it), any web UI, any auth module.
+Do **not** create: an expected-answers file (it lives in `agentic-data-investigator/eval/`), a separate API doc (README covers it), any web UI, any auth module.
 `.dockerignore` must exclude `tests/`, `scripts/spike_mcp.py`, `scripts/generate_fixture.py` (it shows how the data was built; G6), `.env`, `.venv/`, `.git/`.
 
 ## 2. Configuration
@@ -95,7 +95,7 @@ LOG_LEVEL=INFO
 | Topic | Decision | Why |
 | --- | --- | --- |
 | RAG / fine-tuning / long context / LLM | No | This is data infrastructure, not an AI component. |
-| Tools | Yes: 4 MCP tools | final-main must reach data through MCP (root D2). |
+| Tools | Yes: 4 MCP tools | agentic-data-investigator must reach data through MCP (root D2). |
 | Database | DuckDB from CSV | Embedded, no server, SQL over small analytical data, mimics Parquet-style analytics. |
 | SQL validation | sqlglot | Real parser instead of string prefix checks. |
 | REST | FastAPI | Smoke tests and debugging; small and common. |
@@ -129,7 +129,7 @@ Why one process: fewest moving parts; both interfaces share exactly the same val
 Not applicable (no model). Everything is deterministic code.
 
 ### 3.3 Context strategy
-Not applicable. Note for final-main: tool descriptions and result size are the only "context" this project influences, so descriptions are short and results are capped.
+Not applicable. Note for agentic-data-investigator: tool descriptions and result size are the only "context" this project influences, so descriptions are short and results are capped.
 
 ### 3.4 Components
 
@@ -185,7 +185,7 @@ Deliverables: image built by `docker compose build`, seed CSVs, data dictionary,
 ## 6. Evaluation
 | Metric | Source | Why |
 | --- | --- | --- |
-| Fixture properties hold (including the contrast category) | `tests/test_fixture.py` | final-main's scenarios depend on them (MAC-02). |
+| Fixture properties hold (including the contrast category) | `tests/test_fixture.py` | agentic-data-investigator's scenarios depend on them (MAC-02). |
 | REST and MCP return identical results for the same query | `tests/test_mcp.py` | Proves G3. |
 | All negative cases rejected | `tests/test_sql_guard.py`, `tests/test_data_service.py` | Proves G4 (MAC-05). |
 | Container smoke check passes | `scripts/mcp_client_check.py` against the running container | MAC-01, MAC-04. |

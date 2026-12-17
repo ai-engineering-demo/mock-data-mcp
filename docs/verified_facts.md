@@ -231,7 +231,7 @@ Consistent with the status table: `json` is statically linked into this duckdb b
 
 ## Part C: container results (stage 6)
 
-**What:** results of running the image on the dev host (Docker Engine 29.9.2, Compose v5.6.1, host with no swap). **Why:** SPEC 3.6 requires the container guards to be verified, not assumed. **Impact:** stage 7 documents these; final-main connects to `http://127.0.0.1:8000/mcp`.
+**What:** results of running the image on the dev host (Docker Engine 29.9.2, Compose v5.6.1, host with no swap). **Why:** SPEC 3.6 requires the container guards to be verified, not assumed. **Impact:** stage 7 documents these; agentic-data-investigator connects to `http://127.0.0.1:8000/mcp`.
 
 | Fact | Result | Proof |
 | --- | --- | --- |

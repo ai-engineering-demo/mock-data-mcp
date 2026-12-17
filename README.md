@@ -1,8 +1,10 @@
-# Mock Data Platform (final-sub)
+# Mock Data Platform (mock-data-mcp)
+
+> **Former name:** until 2026-12-17 this folder was `final-sub`, and its client project [`agentic-data-investigator`](../agentic-data-investigator/README.md) was `final-main`. Older records keep the old names.
 
 ## Purpose
 
-**What:** one Docker container that serves a small, fixed, synthetic e-commerce dataset (two tables, `products` and `sales`) through a read-only REST API and an MCP server. **Why:** the `final-main` project needs a data service it can investigate, without real data, credentials or a VPN. **Impact:** `final-main` reads the data only through the 4 MCP tools; the REST API is for smoke tests and manual debugging.
+**What:** one Docker container that serves a small, fixed, synthetic e-commerce dataset (two tables, `products` and `sales`) through a read-only REST API and an MCP server. **Why:** the `agentic-data-investigator` project needs a data service it can investigate, without real data, credentials or a VPN. **Impact:** `agentic-data-investigator` reads the data only through the 4 MCP tools; the REST API is for smoke tests and manual debugging.
 
 Terms: **MCP** (Model Context Protocol) is a standard way for a program to list and call "tools" on a server. **Streamable HTTP** is the MCP transport that runs over normal HTTP. **DuckDB** is an embedded SQL database (no separate database server).
 
@@ -54,7 +56,7 @@ Settings are optional. Defaults are listed in [.env.example](.env.example); to c
 
 If port 8000 is taken, use for example `MOCK_PORT=8001 docker compose up -d` and replace `8000` in the URLs below.
 
-## MCP URL for final-main
+## MCP URL for agentic-data-investigator
 
 ```text
 http://127.0.0.1:8000/mcp
