@@ -8,29 +8,12 @@ from pathlib import Path
 
 import duckdb
 
+from app.schema import COLUMN_TYPES
+
 logger = logging.getLogger(__name__)
 
 SEED_DIR = Path(__file__).resolve().parents[1] / "data" / "seed"
 DB_FILE_NAME = "mock.duckdb"
-
-# Explicit column types per table, in CSV column order (see docs/data_dictionary.md).
-COLUMN_TYPES: dict[str, dict[str, str]] = {
-    "products": {
-        "product_id": "VARCHAR",
-        "product_name": "VARCHAR",
-        "category": "VARCHAR",
-    },
-    "sales": {
-        "sale_id": "VARCHAR",
-        "order_id": "VARCHAR",
-        "product_id": "VARCHAR",
-        "sale_date": "DATE",
-        "quantity": "INTEGER",
-        "unit_price": "DECIMAL(10,2)",
-        "discount_amount": "DECIMAL(10,2)",
-        "refund_amount": "DECIMAL(10,2)",
-    },
-}
 
 # verified_facts A.1 / B.2: block file, URL and extension access, and forbid SET afterwards.
 LOCKED_CONFIG = {"enable_external_access": "false", "lock_configuration": "true"}
@@ -42,7 +25,7 @@ def _sql_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _load_table_sql(table: str, csv_path: Path) -> str:
+def load_table_sql(table: str, csv_path: Path) -> str:
     columns = ", ".join(
         f"{_sql_string(name)}: {_sql_string(col_type)}"
         for name, col_type in COLUMN_TYPES[table].items()
@@ -62,7 +45,7 @@ def build_database(seed_dir: Path = SEED_DIR) -> Path:
         con = duckdb.connect(str(db_path))
         try:
             for table in COLUMN_TYPES:
-                con.execute(_load_table_sql(table, seed_dir / f"{table}.csv"))
+                con.execute(load_table_sql(table, seed_dir / f"{table}.csv"))
         finally:
             con.close()
     except (duckdb.Error, OSError) as exc:

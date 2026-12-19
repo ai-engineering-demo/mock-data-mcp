@@ -1,7 +1,8 @@
 # SPEC.md: Mock Data Platform (mock-data-mcp)
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
-> Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that agentic-data-investigator can investigate it. `docs/assignment.md` (this project) and `../docs/assignment.md` (shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human.
+> Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that agentic-data-investigator can investigate it. If requirements conflict, stop and ask the author.
+> Sections 0–9 describe the course baseline. Section 10 changes loading and version metadata only in portfolio mode.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
@@ -38,13 +39,12 @@
 
 ```text
 mock-data-mcp/
-├── SPEC.md  PROMPTS.md  README.md
+├── SPEC.md  README.md
 ├── requirements.txt          # pinned, runtime only (installed in the image)
 ├── requirements-dev.txt      # -r requirements.txt + test/fixture tools (host only)
 ├── .env.example  .gitignore  .dockerignore
 ├── Dockerfile  docker-compose.yml
 ├── docs/
-│   ├── assignment.md         # this project's requirements
 │   ├── data_dictionary.md    # semantics only, no seeded issues
 │   └── verified_facts.md     # part A (library API), part B (spike results)
 ├── data/seed/
@@ -216,3 +216,25 @@ No LLM evaluation in this project.
 
 ## 9. Out of scope (future work)
 S3/Parquet/Delta, more datasets or scenario generators, auth, caching, metrics endpoints, multiple containers, web UI.
+
+## 10. Portfolio workflow (approved design, pending implementation)
+
+### 10.1 Validate and clean (portfolio step 3)
+
+Keep the original startup path in [db.py](app/db.py) as the default. A separate local batch job is the only portfolio writer. Read immutable [seed CSVs](data/seed/) using the declared column names and types. Track the input content version, transformation revision and source row positions. Never use an LLM or evaluation answers.
+
+- Require all declared fields, valid types, nonempty keys, one product per `product_id` and an existing product for each sale. A sale represents one order line, keyed by `sale_id`. An order can have many lines.
+- For identical copies across all fields, keep one and record each excluded position and reason. Two identical copies give one clean line and one excluded copy. For the same ID with conflicting values, isolate the entire group and reject the batch. Reject missing fields, invalid keys, broken references or unreadable inputs. Record the failure without publishing partial data.
+- Keep rejected rows and batch records outside the serving database and image. Record the outcome and reason per batch. Do not log raw rows.
+
+### 10.2 Reconcile and publish (portfolio step 4)
+
+Join clean sales to products on `product_id`. Group by calendar month of `sale_date` and category. Store the monthly breakdown locally for inspection. As defined in the [dictionary](docs/data_dictionary.md), `net_revenue` is money retained after discounts and refunds, computed as `SUM(quantity * unit_price - discount_amount - refund_amount)` in decimal EUR. This total has no denominator. For line S0001, 3 × €80 − €12 − €0 = €228.
+
+Reconcile each monthly category sum across categories with the direct monthly total from clean sales to the cent. Require one joined row per clean line. Build and close a separate DuckDB version with only `products` and `sales`. Publish by atomically switching the current version reference after all checks pass. An interrupted or rejected load must leave the previous version readable. Reloading identical inputs with the same rules must yield identical sorted rows and totals.
+
+### 10.3 Serve and verify (portfolio step 5)
+
+Mount published data read-only. At startup in portfolio mode, pin one published version until restart. Fail clearly if it is missing or invalid. Never fall back to course data. Preserve §3.6 safeguards, the two-table allowlist and four MCP tools. Add `data_mode=portfolio` and an opaque `data_version` identifying the published snapshot to every successful data-service response, including discovery. Expose no file paths, expected values or hints. Keep the course response format unchanged.
+
+Acceptance requires identical REST and MCP results for the same query and version, refusal of writes and external access, and no access to local review files. Verify a successful load, a repeat, a conflicting row and an interrupted publication on isolated inputs. The [investigator](../agentic-data-investigator/SPEC.md) §10 checks version consistency and numerical claims separately.

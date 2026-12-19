@@ -213,6 +213,45 @@ From the project root, run [export_charts.py](scripts/export_charts.py) with the
 
 Open the two SVGs in `outputs/run_charts/`. `01-order-line.svg` shows how to calculate net revenue for one sale. `02-s1-s7.svg` compares all categories (S1) with Sports (S7) after counting identical lines once. Bars show the effect on net revenue. For example, €42.25 less in Sports discounts adds €42.25 to net revenue.
 
+## Portfolio step 3 · Validate and clean a batch
+
+From the repository root, run the [local validator](scripts/validate_batch.py) with the development environment. The course service continues to use the original CSVs.
+
+```bash
+.venv/bin/python -m scripts.validate_batch
+.venv/bin/python -m pytest tests/test_validate_batch.py -q
+```
+
+By default the job reads [data/seed](data/seed/). Use `--source DIR` for an isolated pair of CSVs. It checks the [declared columns and types](app/schema.py), product keys and references. Each invocation creates a separate directory under `outputs/portfolio/` and prints the outcome and manifest path.
+
+- **validated** (exit 0) stages `products.csv` and `sales.csv` for later processing. In the seed, lines 111 and 112 are identical copies of order line `S0110`. Keeping line 111 leaves 289 − 1 = **288 sales rows**, excluding the header.
+- **rejected** (exit 1) produces no clean CSVs. Conflicting versions of a sale ID are excluded together. Duplicate product keys, missing products and invalid files also reject the batch.
+
+Open `manifest.json` for the status, input hashes, transformation revision, errors and original line numbers in output order. Inspect `excluded.json` locally for row values and reasons, such as `identical_sale_copy` on line 112. These files stay outside the serving database. Only a final `validated` manifest marks a batch ready for the next step.
+
+## Portfolio step 4 · Publish monthly revenue
+
+Run the [publisher](scripts/publish_batch.py) from the repository root. It runs step 3 on a fresh batch automatically. Use `--source DIR` to select another pair of input files. This command updates the local portfolio selection only. The course service still reads the original inputs.
+
+```bash
+.venv/bin/python -m scripts.publish_batch
+.venv/bin/python -m pytest tests/test_publish_batch.py -q
+```
+
+The command prints `published` and the batch directory on success. Open its `monthly_revenue.csv` to inspect one row per calendar month and category.
+
+| Column | Meaning and calculation | Denominator | Example |
+| --- | --- | --- | --- |
+| `sale_month` | Year and month of the sale, `strftime(sale_date, '%Y-%m')` | None | `2026-10` |
+| `category` | Product group, `products.category` matched on `product_id` | None | `Electronics` |
+| `net_revenue` | EUR retained after discounts and refunds, `SUM(quantity * unit_price - discount_amount - refund_amount)` within that month and category | None, a total | `2684.25` |
+
+DuckDB checks that each clean line matches exactly one product. Category totals must equal the direct monthly sum from clean sales to the cent. For October, €2,684.25 + €2,811.75 + €2,557.40 + €1,591.00 = **€9,644.40**. November totals **€8,065.35**.
+
+The closed `portfolio.duckdb` holds only products and sales. After reconciliation, a single rename replaces `outputs/portfolio/current.json`. Its `data_version` names the active directory. Repeating the same inputs creates a new directory with identical sorted data and totals. Earlier directories stay readable.
+
+If publication fails, inspect `manifest.json` for input errors or `failure.json` for build and switch errors. An interruption before the rename leaves the last selection intact. A directory alone never proves publication. The batch history in `publication.json` may be missing after an interruption or write warning. Use `current.json` to determine the active version.
+
 ## Tests
 
 ```bash

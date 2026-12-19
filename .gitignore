@@ -27,3 +27,5 @@ outputs/run_*/
 *.log
 logs/
 .pytest_cache/
+
+outputs/portfolio/
