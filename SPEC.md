@@ -2,7 +2,7 @@
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
 > Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that agentic-data-investigator can investigate it. If requirements conflict, stop and ask the author.
-> Sections 0–9 describe the course baseline. Section 10 changes loading and version metadata only in portfolio mode.
+> Section 10 governs the single published-snapshot workflow and supersedes conflicting baseline requirements. Historical behavior is archived at Git tag `course-final`.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
@@ -57,7 +57,7 @@ mock-data-mcp/
 ├── app/
 │   ├── __init__.py
 │   ├── config.py             # env settings
-│   ├── db.py                 # build DuckDB from CSV, open locked read-only connection
+│   ├── db.py                 # open published DuckDB read-only
 │   ├── sql_guard.py          # parse + allow/deny rules
 │   ├── data_service.py       # the 4 operations, limits, structured results/errors
 │   ├── rest.py               # FastAPI routes -> data_service
@@ -121,7 +121,7 @@ client ──HTTP──▶ main.py (one ASGI app, uvicorn, 0.0.0.0:MOCK_PORT)
                             │
                             ▼
                      db.py: locked read-only DuckDB connection
-                            ▲ built at startup from data/seed/*.csv
+                            ▲ published DuckDB mounted read-only
 ```
 Why one process: fewest moving parts; both interfaces share exactly the same validation and limits. Rejected: MCP server calling REST over HTTP (extra hop, extra failure mode, no benefit in a mock); two containers (no integration reason).
 
@@ -142,7 +142,7 @@ Not applicable. Note for agentic-data-investigator: tool descriptions and result
 - No other duplicate `sale_id`, no nulls.
 - Contrast category (a second, different driver, so that "discounts" is not the correct explanation for every "why" question): exactly one category loses 25–40% of its November `quantity` (fewer order lines) and keeps the October discount rule. For it, without the duplicate: `Δdiscount` ≤ 0 and the gross decline is ≥ 80% of its net decline. Each of the other three categories: net revenue declines, `|Δquantity|` ≤ 10% of October, and its discount increase is ≥ 60% of its net decline.
 
-**`db.py`**: at startup, create a DuckDB file in a temp directory, load both CSVs with explicit column types, close. Reopen **read-only**, then apply verified settings: external access disabled, configuration locked. Expose one function to get the connection. If loading fails, the app fails to start with a clear log message.
+**`db.py`** opens the pinned database read-only under §10.3. Disable external access and lock configuration before sharing one connection. Fail startup with a clear error if loading fails.
 
 **`sql_guard.py`**: `validate(sql: str) -> GuardResult(ok, code, message)`. Rules:
 - Exactly one statement; empty or multiple → `MULTIPLE_OR_EMPTY`.
@@ -162,14 +162,14 @@ Not applicable. Note for agentic-data-investigator: tool descriptions and result
 
 **`mcp_server.py`**: 4 tools with typed arguments and LLM-readable descriptions (what it does, limits, one example). Arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `execute_readonly_query(sql: str)`. Return the `data_service` dict unchanged. Annotate every tool `-> dict[str, Any]` so the dict arrives as `structured_content` (bare `-> dict` gives none; verified_facts B.5).
 
-**`main.py`**: compose REST and MCP in one ASGI app per verified facts (A1). Startup builds the DB once. Keep the MCP DNS-rebinding guard at its default (do not pass a custom `transport_security`); stage 6 verifies it through the published port. If a request is rejected by Host checks, stop and report (0.1 rule 5).
+**`main.py`**: compose REST and MCP in one ASGI app per verified facts (A1). Startup opens the published DB once. Keep the MCP DNS-rebinding guard at its default (do not pass a custom `transport_security`); stage 6 verifies it through the published port. If a request is rejected by Host checks, stop and report (0.1 rule 5).
 
 ### 3.5 Tools
 See `mcp_server.py`. Least privilege: no write, no file, no network tools. Errors are returned, not raised.
 
 ### 3.6 Guards
 - Validation (sql_guard) + isolation (read-only connection, settings locked) + limits (rows, timeout).
-- Container: non-root user, port published on `127.0.0.1` only, `read_only: true` root filesystem with a tmpfs for the DuckDB temp dir if verified to work; otherwise document.
+- Container: non-root user, port published on `127.0.0.1` only, `read_only: true` root filesystem with read-only mounts for the pointer and database.
 - Container memory limit (`mem_limit`) and a restart policy, so one query that exhausts memory kills only the mock container, not other processes on the shared host (the timeout does not prevent it; `docs/verified_facts.md` open issues). Verified in stage 6 (`docs/verified_facts.md` Part C): `mem_limit: 512m`, `memswap_limit: 512m` (no swap) and `restart: unless-stopped`; normal queries pass, an oversized query kills only the container, and it restarts.
 - Prompt-injection exposure: none inside this project (no model). Data values are returned as data.
 
@@ -180,7 +180,7 @@ One log line per request/tool call: interface (rest/mcp), route or tool, status 
 None. Tool descriptions in `mcp_server.py` are the only text an LLM will read; keep each under 80 words.
 
 ## 5. Outputs and reproducibility
-Deliverables: image built by `docker compose build`, seed CSVs, data dictionary, README, tests. Reproducibility: fixed seed, committed CSV, DB rebuilt on every start. `README` records Python and package versions. No known non-determinism.
+Deliverables: image built by `docker compose build`, seed CSVs, data dictionary, README, tests. Reproducibility: fixed seed, committed CSV, DB built before startup from versioned inputs. `README` records Python and package versions. No known non-determinism.
 
 ## 6. Evaluation
 | Metric | Source | Why |
@@ -217,11 +217,11 @@ No LLM evaluation in this project.
 ## 9. Out of scope (future work)
 S3/Parquet/Delta, more datasets or scenario generators, auth, caching, metrics endpoints, multiple containers, web UI.
 
-## 10. Portfolio workflow (approved design, pending implementation)
+## 10. Single published snapshot (approved target, migration pending)
 
 ### 10.1 Validate and clean (portfolio step 3)
 
-Keep the original startup path in [db.py](app/db.py) as the default. A separate local batch job is the only portfolio writer. Read immutable [seed CSVs](data/seed/) using the declared column names and types. Track the input content version, transformation revision and source row positions. Never use an LLM or evaluation answers.
+Only the local [publisher](scripts/publish_batch.py) writes snapshots. Read immutable [seed CSVs](data/seed/) using the declared column names and types. Track the input content version, transformation revision and source row positions. Never use an LLM or evaluation answers.
 
 - Require all declared fields, valid types, nonempty keys, one product per `product_id` and an existing product for each sale. A sale represents one order line, keyed by `sale_id`. An order can have many lines.
 - For identical copies across all fields, keep one and record each excluded position and reason. Two identical copies give one clean line and one excluded copy. For the same ID with conflicting values, isolate the entire group and reject the batch. Reject missing fields, invalid keys, broken references or unreadable inputs. Record the failure without publishing partial data.
@@ -235,6 +235,6 @@ Reconcile each monthly category sum across categories with the direct monthly to
 
 ### 10.3 Serve and verify (portfolio step 5)
 
-Mount published data read-only. At startup in portfolio mode, pin one published version until restart. Fail clearly if it is missing or invalid. Never fall back to course data. Preserve §3.6 safeguards, the two-table allowlist and four MCP tools. Add `data_mode=portfolio` and an opaque `data_version` identifying the published snapshot to every successful data-service response, including discovery. Expose no file paths, expected values or hints. Keep the course response format unchanged.
+Remove `MOCK_DATA_MODE` and the raw startup path. Run `.venv/bin/python -m scripts.publish_batch` before startup. Resolve `current.json` in the configured publication directory, pin one valid version until restart and mount the pointer and selected database read-only in Compose. Missing or invalid publications must stop startup. Keep §3.6 safeguards, two allowed tables and four tools. Every successful REST and MCP data response including discovery carries the same opaque `data_version`. Omit `data_mode`, file paths and evaluation hints. Migrate the investigator and server together.
 
 Acceptance requires identical REST and MCP results for the same query and version, refusal of writes and external access, and no access to local review files. Verify a successful load, a repeat, a conflicting row and an interrupted publication on isolated inputs. The [investigator](../agentic-data-investigator/SPEC.md) §10 checks version consistency and numerical claims separately.
