@@ -252,6 +252,31 @@ The closed `portfolio.duckdb` holds only products and sales. After reconciliatio
 
 If publication fails, inspect `manifest.json` for input errors or `failure.json` for build and switch errors. An interruption before the rename leaves the last selection intact. A directory alone never proves publication. The batch history in `publication.json` may be missing after an interruption or write warning. Use `current.json` to determine the active version.
 
+## Portfolio step 5 · Serve one read-only version
+
+After step 4, choose **one** startup method below. Stop the previous service if port 8000 is occupied. The default `course` mode still reads the original CSVs. To serve the clean snapshot locally, set `MOCK_DATA_MODE=portfolio`. Optional `PORTFOLIO_DIR` points to the directory containing `current.json` and defaults to the repository's `outputs/portfolio`.
+
+```bash
+MOCK_DATA_MODE=portfolio .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+For Docker, the [Compose override](docker-compose.portfolio.yml) mounts only the pointer and selected DuckDB file, both read-only. Local review files stay outside the container. Run this entire block again after publication to recreate the container.
+
+```bash
+PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
+PORTFOLIO_VERSION="$PORTFOLIO_VERSION" docker compose -f docker-compose.yml -f docker-compose.portfolio.yml up -d --build --force-recreate
+```
+
+The [database loader](app/db.py) pins one version until restart. A missing pointer, unreadable file or invalid table schema stops startup. [MCP](http://127.0.0.1:8000/mcp) and REST share the same four operations and read-only permissions. In another terminal, inspect the table list and look for duplicated sale IDs.
+
+```bash
+curl -s http://127.0.0.1:8000/tables
+curl -s http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
+  -d '{"sql":"SELECT sale_id FROM sales GROUP BY sale_id HAVING COUNT(*) > 1"}'
+```
+
+For the cleaned seed batch, the second query should return `rows: []`. Each successful data response includes `data_mode` (the active mode, `portfolio`) and `data_version` (the batch directory name from the startup pointer, for example `batch-_arur0l_`). The investigator uses these labels to avoid combining evidence across batches. Restart the local process to pick up a new version.
+
 ## Tests
 
 ```bash
@@ -259,7 +284,7 @@ If publication fails, inspect `manifest.json` for input errors or `failure.json`
 ```
 
 ```text
-159 passed in 2.90s
+195 passed in 4.69s
 ```
 
 The tests run on the host and do not need the container. The time differs between runs.

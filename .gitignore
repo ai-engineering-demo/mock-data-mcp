@@ -29,3 +29,4 @@ logs/
 .pytest_cache/
 
 outputs/portfolio/
+outputs/row-check-*/

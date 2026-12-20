@@ -1,0 +1,18 @@
+services:
+  mock:
+    environment:
+      MOCK_DATA_MODE: portfolio
+      PORTFOLIO_DIR: /portfolio
+    volumes:
+      - type: bind
+        source: ./outputs/portfolio/current.json
+        target: /portfolio/current.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "./outputs/portfolio/${PORTFOLIO_VERSION:?Select a published batch}/portfolio.duckdb"
+        target: "/portfolio/${PORTFOLIO_VERSION}/portfolio.duckdb"
+        read_only: true
+        bind:
+          create_host_path: false

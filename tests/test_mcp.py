@@ -6,15 +6,20 @@ import socket
 import threading
 import time
 from collections.abc import Generator
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
+import duckdb
 import httpx
 import pytest
 import uvicorn
 from mcp import Client
 
-from app import data_service, sql_guard
+from app import data_service, db, sql_guard
 from app.main import create_app
+from scripts.publish_batch import publish_batch
 
 HOST = "127.0.0.1"
 EXPECTED_TOOLS = {"list_tables", "get_table_schema", "get_table_sample", "execute_readonly_query"}
@@ -151,3 +156,45 @@ def test_tool_errors_are_structured(
     result = tool_result(base_url, tool, arguments)
     assert result["ok"] is False
     assert result["error"]["code"] == code
+
+
+def test_portfolio_mcp_and_rest(base_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise all four tools on the same connection, including a change on disk."""
+    batch, published = publish_batch(db.SEED_DIR, tmp_path)
+    assert published
+    config = replace(db.settings, data_mode="portfolio", portfolio_dir=tmp_path)
+    monkeypatch.setattr(db, "settings", config)
+    monkeypatch.setattr(data_service, "settings", config)
+    monkeypatch.setattr(db, "_connection", None)
+    monkeypatch.setattr(db, "_version", None)
+    sql = "SELECT sale_id FROM sales GROUP BY sale_id HAVING COUNT(*) > 1"
+    with closing(db.get_connection()) as con, httpx.Client(base_url=base_url) as rest:
+        newer, ok = publish_batch(db.SEED_DIR, tmp_path)
+        assert ok and newer != batch
+        assert {tool.name for tool in list_tools(base_url)} == EXPECTED_TOOLS
+        calls = [
+            ("list_tables", {}, rest.get("/tables")),
+            ("get_table_schema", {"table": "sales"}, rest.get("/tables/sales/schema")),
+            ("get_table_sample", {"table": "sales"}, rest.get("/tables/sales/sample")),
+            ("execute_readonly_query", {"sql": sql}, rest.post("/query", json={"sql": sql})),
+        ]
+        for tool, args, response in calls:
+            result = tool_result(base_url, tool, args)
+            assert result == response.json()
+            assert result["ok"] and result["data_mode"] == "portfolio"
+            assert result["data_version"] == batch.name
+            assert str(tmp_path) not in json.dumps(result)
+        assert calls[-1][2].json()["rows"] == []
+        for forbidden in (
+            "DELETE FROM sales",
+            "SELECT * FROM read_csv('https://example.invalid/data.csv')",
+            f"SELECT * FROM read_json('{batch / 'excluded.json'}')",
+        ):
+            result = tool_result(base_url, "execute_readonly_query", {"sql": forbidden})
+            assert not result["ok"]
+            assert str(tmp_path) not in json.dumps(result)
+        with pytest.raises(duckdb.Error):
+            con.execute("DELETE FROM sales")
+    new_connection, version = db.open_snapshot(tmp_path)
+    new_connection.close()
+    assert version == newer.name

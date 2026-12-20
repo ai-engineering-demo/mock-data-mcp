@@ -19,7 +19,7 @@ import duckdb
 
 from app import sql_guard
 from app.config import settings
-from app.db import get_connection
+from app.db import get_connection, snapshot_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -74,15 +74,22 @@ def _never_raise(func: Callable[..., dict[str, Any]]) -> Callable[..., dict[str,
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
-            return func(*args, **kwargs)
+            result = func(*args, **kwargs)
+            if result["ok"]:
+                result.update(snapshot_metadata())
+            return result
         except duckdb.InterruptException:
             return _error(
                 QUERY_TIMEOUT,
                 f"Query stopped after the {settings.query_timeout_s} s time limit",
             )
         except duckdb.Error as exc:
+            if settings.data_mode == "portfolio":
+                return _error(QUERY_ERROR, "Portfolio query failed. Check the SQL and schema.")
             return _error(QUERY_ERROR, str(exc))
         except Exception as exc:
+            if settings.data_mode == "portfolio":
+                return _error(INTERNAL_ERROR, "Portfolio data unavailable")
             logger.exception("Unexpected error in %s", func.__name__)
             return _error(INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
 
@@ -141,6 +148,8 @@ def _unknown_table(table: Any) -> dict[str, Any] | None:
     if isinstance(table, str) and table in sql_guard.ALLOWED_TABLES:
         return None
     allowed = ", ".join(sorted(sql_guard.ALLOWED_TABLES))
+    if settings.data_mode == "portfolio":
+        return _error(sql_guard.TABLE_NOT_ALLOWED, f"Unknown table. Use one of: {allowed}")
     return _error(sql_guard.TABLE_NOT_ALLOWED, f"Unknown table {table!r}. Use one of: {allowed}")
 
 
@@ -216,5 +225,7 @@ def execute_readonly_query(sql: str) -> dict[str, Any]:
         return _error(INVALID_ARGUMENT, f"sql must be a string, got {type(sql).__name__}")
     guard = sql_guard.validate(sql)
     if not guard.ok:
+        if settings.data_mode == "portfolio":
+            return _error(guard.code, "Use a read-only SELECT on products and sales.")
         return _error(guard.code, guard.message)
     return _limited_result(sql, settings.max_rows)
