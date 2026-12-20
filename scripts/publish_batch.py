@@ -78,7 +78,7 @@ def publish_batch(source: Path, output: Path) -> tuple[Path, bool]:
         build_snapshot(batch)
         stage = "publish"
         candidate = batch / "current.next"
-        write_json(candidate, {"data_mode": "portfolio", "data_version": batch.name})
+        write_json(candidate, {"data_version": batch.name})
         # The batch lives under output. A single rename commits the snapshot.
         os.replace(candidate, output / "current.json")
     except (OSError, duckdb.Error, ReconciliationError) as exc:

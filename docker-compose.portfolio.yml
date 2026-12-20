@@ -1,7 +1,6 @@
 services:
   mock:
     environment:
-      MOCK_DATA_MODE: portfolio
       PORTFOLIO_DIR: /portfolio
     volumes:
       - type: bind

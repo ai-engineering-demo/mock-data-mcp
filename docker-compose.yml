@@ -1,5 +1,8 @@
 services:
   mock:
+    extends:
+      file: docker-compose.portfolio.yml
+      service: mock
     build: .
     image: mock-data-mcp
     environment:
@@ -13,7 +16,7 @@ services:
       - "127.0.0.1:${MOCK_PORT:-8000}:${MOCK_PORT:-8000}"
     read_only: true
     tmpfs:
-      # The DuckDB file is rebuilt here on every start.
+      # Writable scratch space for the non-root runtime.
       - /tmp:size=64m
     # One query can exhaust memory (docs/verified_facts.md): kill only this container.
     mem_limit: 512m

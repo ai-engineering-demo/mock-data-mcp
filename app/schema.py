@@ -1,4 +1,4 @@
-"""CSV column types shared by the course loader and portfolio validator."""
+"""CSV column types shared by the snapshot publisher and validator."""
 
 # Explicit column types per table, in CSV column order (see docs/data_dictionary.md).
 COLUMN_TYPES: dict[str, dict[str, str]] = {

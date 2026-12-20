@@ -13,22 +13,22 @@ from app.config import ConfigError, load_settings
 from scripts.publish_batch import publish_batch
 
 
-def test_invalid_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MOCK_DATA_MODE", "portfoilo")
-    with pytest.raises(ConfigError, match="MOCK_DATA_MODE"):
+def test_empty_publication_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PORTFOLIO_DIR", " ")
+    with pytest.raises(ConfigError, match="PORTFOLIO_DIR"):
         load_settings()
 
 
 @pytest.mark.parametrize("version", [None, "../batch-test", "batch-../other", "batch-missing"])
 def test_invalid_pointer(tmp_path: Path, version: str | None) -> None:
-    pointer = {"data_mode": "portfolio", "data_version": version}
+    pointer = {"data_version": version}
     (tmp_path / "current.json").write_text(json.dumps(pointer))
     with pytest.raises(RuntimeError, match="portfolio"):
         db.open_snapshot(tmp_path)
 
 
-def test_missing_publication_never_uses_course_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(db, "settings", replace(db.settings, data_mode="portfolio", portfolio_dir=tmp_path))
+def test_missing_publication_never_uses_raw_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(db, "settings", replace(db.settings, portfolio_dir=tmp_path))
     monkeypatch.setattr(db, "_connection", None)
     with pytest.raises(RuntimeError, match="current.json"):
         db.get_connection()

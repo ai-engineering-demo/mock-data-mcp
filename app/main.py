@@ -33,7 +33,7 @@ def create_app() -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-        db.get_connection()  # build the DB once at startup; a load error stops the start
+        db.get_connection()  # pin the database once at startup; a load error stops the start
         async with mcp_server.session_manager.run():
             yield
 

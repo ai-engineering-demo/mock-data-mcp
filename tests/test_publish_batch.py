@@ -18,7 +18,7 @@ from scripts.validate_batch import write_json
 
 def current(output: Path) -> Path:
     pointer = json.loads((output / "current.json").read_text())
-    assert pointer["data_mode"] == "portfolio"
+    assert set(pointer) == {"data_version"}
     return output / pointer["data_version"]
 
 

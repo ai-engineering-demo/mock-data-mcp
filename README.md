@@ -10,7 +10,7 @@ Terms: **MCP** (Model Context Protocol) is a standard way for a program to list 
 
 Flow, in order:
 
-1. On start, [app/db.py](app/db.py) builds a DuckDB file from [data/seed/](data/seed/) and reopens it read-only.
+1. [Publish](scripts/publish_batch.py) clean DuckDB from [seed CSVs](data/seed/). [db.py](app/db.py) opens it read-only and refuses startup without a valid publication.
 2. A request arrives over REST ([app/rest.py](app/rest.py)) or MCP ([app/mcp_server.py](app/mcp_server.py)).
 3. Both call the same functions in [app/data_service.py](app/data_service.py). SQL text is first checked by [app/sql_guard.py](app/sql_guard.py).
 4. The result, or a structured error, is returned and one log line is written.
@@ -22,7 +22,7 @@ The meaning of every table and column, and the revenue formulas, are in the [dat
 | Needed for | Requirement |
 | --- | --- |
 | Running the service | Docker with Docker Compose. The image installs only [requirements.txt](requirements.txt). |
-| Tests and the MCP check script | Python 3.14 on the host and a `.venv` with [requirements-dev.txt](requirements-dev.txt) (runtime packages plus pandas, pytest, httpx). |
+| Publication and tests | Python 3.14 and [requirements-dev.txt](requirements-dev.txt) on the host |
 
 No API key, LLM or VPN is needed. Building the image and installing packages download from the internet; the running service makes no calls to outside services.
 
@@ -34,17 +34,19 @@ python3.14 -m venv .venv
 ## Start and stop
 
 ```bash
-docker compose up -d --build   # build the image and start the service
+.venv/bin/python -m scripts.publish_batch &&
+PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
+export PORTFOLIO_VERSION && docker compose up -d --build --force-recreate
 docker compose ps              # wait until STATUS shows "healthy"
 curl -s http://127.0.0.1:8000/health
 docker compose logs --tail 20  # one line per request or tool call
-docker compose restart         # rebuilds the database from the same CSV files
+docker compose restart         # reopen the same mounted version
 docker compose down            # stop and remove the container
 ```
 
 Output of the health call: `{"status":"ok"}`.
 
-Settings are optional. Defaults are listed in [.env.example](.env.example); to change one, copy it to `.env` or set the variable in the shell.
+Compose requires `PORTFOLIO_VERSION` in the shell for every command. See [.env.example](.env.example) for optional settings.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -80,7 +82,7 @@ Transport: Streamable HTTP, no authentication. This was verified from a client o
 | `columns` | Column names | From the DuckDB result | `["category", "product_count"]` |
 | `rows` | Rows as lists, in `columns` order | Dates as `YYYY-MM-DD` text, decimals as numbers | `[["Electronics", 3]]` |
 | `row_count` (query, sample) | Number of rows **returned** | `min(rows the query produces, row cap)`; the cap is `MAX_ROWS`, or `limit` for a sample | 4 categories → `4` |
-| `row_count` (schema) | Number of rows in the table | `count(*)` | `289` for `sales` |
+| `row_count` (schema) | Number of rows in the table | `count(*)` | `288` for `sales` |
 | `truncated` | More rows exist than were returned | The service reads up to cap + 1 rows; `true` if the extra row exists | sample of 3 from 12 products → `true` |
 
 Failures are `{"ok": false, "error": {"code": ..., "message": ...}}`.
@@ -96,7 +98,7 @@ curl -s http://127.0.0.1:8000/tables
 ```
 
 ```json
-{"ok":true,"tables":[{"name":"products","description":"One row per product: identifier, name and category."},{"name":"sales","description":"One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."}]}
+{"ok":true,"tables":[{"name":"products","description":"One row per product: identifier, name and category."},{"name":"sales","description":"One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."}],"data_version":"batch-_arur0l_"}
 ```
 
 Table schema (output shortened at `…`):
@@ -106,7 +108,7 @@ curl -s http://127.0.0.1:8000/tables/sales/schema
 ```
 
 ```json
-{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Identifier of the order line"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}, …],"row_count":289}
+{"ok":true,"table":"sales","description":"One row per order line …","columns":[{"name":"sale_id","type":"VARCHAR","description":"Identifier of the order line"},{"name":"order_id","type":"VARCHAR","description":"Order that the line belongs to"}],"row_count":288,"data_version":"batch-_arur0l_"}
 ```
 
 Sample rows:
@@ -116,7 +118,7 @@ curl -s "http://127.0.0.1:8000/tables/products/sample?limit=3"
 ```
 
 ```json
-{"ok":true,"columns":["product_id","product_name","category"],"rows":[["P01","Wireless Mouse","Electronics"],["P02","Bluetooth Speaker","Electronics"],["P03","USB-C Hub","Electronics"]],"row_count":3,"truncated":true}
+{"ok":true,"columns":["product_id","product_name","category"],"rows":[["P01","Wireless Mouse","Electronics"],["P02","Bluetooth Speaker","Electronics"],["P03","USB-C Hub","Electronics"]],"row_count":3,"truncated":true,"data_version":"batch-_arur0l_"}
 ```
 
 Aggregate query:
@@ -127,7 +129,7 @@ curl -s -X POST http://127.0.0.1:8000/query -H 'Content-Type: application/json' 
 ```
 
 ```json
-{"ok":true,"columns":["category","product_count"],"rows":[["Electronics",3],["Home & Kitchen",3],["Office",3],["Sports",3]],"row_count":4,"truncated":false}
+{"ok":true,"columns":["category","product_count"],"rows":[["Electronics",3],["Home & Kitchen",3],["Office",3],["Sports",3]],"row_count":4,"truncated":false,"data_version":"batch-_arur0l_"}
 ```
 
 A rejected write (HTTP 200 with `ok: false`):
@@ -138,7 +140,7 @@ curl -s -X POST http://127.0.0.1:8000/query -H 'Content-Type: application/json' 
 ```
 
 ```json
-{"ok":false,"error":{"code":"NOT_READ_ONLY","message":"Only SELECT queries are allowed (SELECT, WITH ... SELECT, UNION); got Delete"}}
+{"ok":false,"error":{"code":"NOT_READ_ONLY","message":"Use a read-only SELECT on products and sales."}}
 ```
 
 An unknown table on schema or sample (HTTP 404):
@@ -148,7 +150,7 @@ curl -s http://127.0.0.1:8000/tables/customers/schema
 ```
 
 ```json
-{"ok":false,"error":{"code":"TABLE_NOT_ALLOWED","message":"Unknown table 'customers'. Use one of: products, sales"}}
+{"ok":false,"error":{"code":"TABLE_NOT_ALLOWED","message":"Unknown table. Use one of: products, sales"}}
 ```
 
 A malformed request (bad JSON, missing `sql`, non-integer `limit`) returns HTTP 400 with code `INVALID_ARGUMENT`.
@@ -185,8 +187,8 @@ EOF
 
 ```text
 ['list_tables', 'get_table_schema', 'get_table_sample', 'execute_readonly_query']
-{"ok": true, "columns": ["sale_id", "sale_date", "gross_revenue"], "rows": [["S0001", "2026-10-01", 240.0], ["S0002", "2026-10-01", 120.0], ["S0003", "2026-10-01", 12.0]], "row_count": 3, "truncated": false}
-{"ok": false, "error": {"code": "FUNCTION_NOT_ALLOWED", "message": "Table functions are not allowed: READ_CSV('/etc/passwd')"}}
+{"ok":true,"columns":["sale_id","sale_date","gross_revenue"],"rows":[["S0001","2026-10-01",240.0],["S0002","2026-10-01",120.0],["S0003","2026-10-01",12.0]],"row_count":3,"truncated":false,"data_version":"batch-_arur0l_"}
+{"ok":false,"error":{"code":"FUNCTION_NOT_ALLOWED","message":"Use a read-only SELECT on products and sales."}}
 ```
 
 The check script [scripts/mcp_client_check.py](scripts/mcp_client_check.py) lists the tools and runs one aggregate query:
@@ -231,7 +233,7 @@ Open `manifest.json` for the status, input hashes, transformation revision, erro
 
 ## Portfolio step 4 · Publish monthly revenue
 
-Run the [publisher](scripts/publish_batch.py) from the repository root. It runs step 3 on a fresh batch automatically. Use `--source DIR` to select another pair of input files. This command updates the local portfolio selection only. The course service still reads the original inputs.
+The [publisher](scripts/publish_batch.py) validates a fresh batch before publication. Use `--source DIR` for isolated CSVs.
 
 ```bash
 .venv/bin/python -m scripts.publish_batch
@@ -254,17 +256,17 @@ If publication fails, inspect `manifest.json` for input errors or `failure.json`
 
 ## Portfolio step 5 · Serve one read-only version
 
-After step 4, choose **one** startup method below. Stop the previous service if port 8000 is occupied. The default `course` mode still reads the original CSVs. To serve the clean snapshot locally, set `MOCK_DATA_MODE=portfolio`. Optional `PORTFOLIO_DIR` points to the directory containing `current.json` and defaults to the repository's `outputs/portfolio`.
+After publication choose one startup method. For local Python, `PORTFOLIO_DIR` defaults to `outputs/portfolio`.
 
 ```bash
-MOCK_DATA_MODE=portfolio .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-For Docker, the [Compose override](docker-compose.portfolio.yml) mounts only the pointer and selected DuckDB file, both read-only. Local review files stay outside the container. Run this entire block again after publication to recreate the container.
+[Compose](docker-compose.yml) includes [read-only mounts](docker-compose.portfolio.yml) for the pointer and database. Recreate the container after publication.
 
 ```bash
 PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
-PORTFOLIO_VERSION="$PORTFOLIO_VERSION" docker compose -f docker-compose.yml -f docker-compose.portfolio.yml up -d --build --force-recreate
+export PORTFOLIO_VERSION && docker compose up -d --build --force-recreate
 ```
 
 The [database loader](app/db.py) pins one version until restart. A missing pointer, unreadable file or invalid table schema stops startup. [MCP](http://127.0.0.1:8000/mcp) and REST share the same four operations and read-only permissions. In another terminal, inspect the table list and look for duplicated sale IDs.
@@ -275,7 +277,7 @@ curl -s http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
   -d '{"sql":"SELECT sale_id FROM sales GROUP BY sale_id HAVING COUNT(*) > 1"}'
 ```
 
-For the cleaned seed batch, the second query should return `rows: []`. Each successful data response includes `data_mode` (the active mode, `portfolio`) and `data_version` (the batch directory name from the startup pointer, for example `batch-_arur0l_`). The investigator uses these labels to avoid combining evidence across batches. Restart the local process to pick up a new version.
+For the clean seed batch the second query returns `rows: []`. Every successful data response includes `data_version`, the batch ID pinned at startup, for example `batch-_arur0l_`. Restart the local process after publication.
 
 ## Tests
 
@@ -284,7 +286,7 @@ For the cleaned seed batch, the second query should return `rows: []`. Each succ
 ```
 
 ```text
-195 passed in 4.69s
+195 passed in 4.74s
 ```
 
 The tests run on the host and do not need the container. The time differs between runs.

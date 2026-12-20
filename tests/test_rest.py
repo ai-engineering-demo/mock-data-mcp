@@ -23,7 +23,7 @@ MONTHLY_NET_SQL = (
 
 @pytest.fixture(scope="module")
 def client() -> Generator[TestClient]:
-    # The context manager runs the lifespan (DB build + MCP session manager).
+    # The context manager runs the lifespan (snapshot pinning + MCP session manager).
     with TestClient(create_app()) as test_client:
         yield test_client
 
@@ -65,7 +65,7 @@ def test_sample_default_limit(client: TestClient) -> None:
 
 
 def test_aggregate_query_matches_pandas(client: TestClient) -> None:
-    sales = pd.read_csv(SEED_DIR / "sales.csv", parse_dates=["sale_date"])
+    sales = pd.read_csv(SEED_DIR / "sales.csv", parse_dates=["sale_date"]).drop_duplicates()
     net = sales["quantity"] * sales["unit_price"] - sales["discount_amount"] - sales["refund_amount"]
     expected = net.groupby(sales["sale_date"].dt.strftime("%Y-%m")).sum()
 

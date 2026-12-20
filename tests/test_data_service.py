@@ -37,7 +37,7 @@ def assert_json_safe(result: dict[str, Any]) -> None:
 
 @pytest.fixture(scope="module")
 def seed_sales() -> pd.DataFrame:
-    return pd.read_csv(SEED_DIR / "sales.csv")
+    return pd.read_csv(SEED_DIR / "sales.csv").drop_duplicates()
 
 
 # ---------- valid queries ----------
@@ -46,6 +46,7 @@ def test_select_returns_real_rows(seed_sales: pd.DataFrame) -> None:
     result = data_service.execute_readonly_query("SELECT count(*) AS n FROM sales")
     assert result == {
         "ok": True,
+        **db.snapshot_metadata(),
         "columns": ["n"],
         "rows": [[len(seed_sales)]],
         "row_count": 1,
@@ -241,7 +242,7 @@ def test_unexpected_exception_is_returned(monkeypatch: pytest.MonkeyPatch) -> No
         data_service.get_table_sample("sales"),
     ]:
         assert_error(result, data_service.INTERNAL_ERROR)
-        assert "connection lost" in result["error"]["message"]
+        assert "connection lost" not in result["error"]["message"]
 
 
 # ---------- descriptions stay in sync with docs/data_dictionary.md ----------

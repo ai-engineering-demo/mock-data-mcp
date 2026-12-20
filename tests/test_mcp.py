@@ -162,7 +162,7 @@ def test_portfolio_mcp_and_rest(base_url: str, tmp_path: Path, monkeypatch: pyte
     """Exercise all four tools on the same connection, including a change on disk."""
     batch, published = publish_batch(db.SEED_DIR, tmp_path)
     assert published
-    config = replace(db.settings, data_mode="portfolio", portfolio_dir=tmp_path)
+    config = replace(db.settings, portfolio_dir=tmp_path)
     monkeypatch.setattr(db, "settings", config)
     monkeypatch.setattr(data_service, "settings", config)
     monkeypatch.setattr(db, "_connection", None)
@@ -181,7 +181,7 @@ def test_portfolio_mcp_and_rest(base_url: str, tmp_path: Path, monkeypatch: pyte
         for tool, args, response in calls:
             result = tool_result(base_url, tool, args)
             assert result == response.json()
-            assert result["ok"] and result["data_mode"] == "portfolio"
+            assert result["ok"] and "data_mode" not in result
             assert result["data_version"] == batch.name
             assert str(tmp_path) not in json.dumps(result)
         assert calls[-1][2].json()["rows"] == []

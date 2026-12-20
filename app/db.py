@@ -1,11 +1,7 @@
-"""Build DuckDB from the seed CSV files and open a locked read-only connection."""
+"""Pin a published DuckDB snapshot on a locked read-only connection."""
 
-import atexit
 import json
-import logging
 import re
-import shutil
-import tempfile
 from pathlib import Path
 
 import duckdb
@@ -13,10 +9,8 @@ import duckdb
 from app.config import settings
 from app.schema import COLUMN_TYPES
 
-logger = logging.getLogger(__name__)
 
 SEED_DIR = Path(__file__).resolve().parents[1] / "data" / "seed"
-DB_FILE_NAME = "mock.duckdb"
 
 # verified_facts A.1 / B.2: block file, URL and extension access, and forbid SET afterwards.
 LOCKED_CONFIG = {"enable_external_access": "false", "lock_configuration": "true"}
@@ -40,24 +34,6 @@ def load_table_sql(table: str, csv_path: Path) -> str:
     )
 
 
-def build_database(seed_dir: Path = SEED_DIR) -> Path:
-    """Create a fresh DuckDB file in a new temp directory from the seed CSVs."""
-    temp_dir = Path(tempfile.mkdtemp(prefix="mockdb-"))
-    atexit.register(shutil.rmtree, temp_dir, ignore_errors=True)
-    db_path = temp_dir / DB_FILE_NAME
-    try:
-        con = duckdb.connect(str(db_path))
-        try:
-            for table in COLUMN_TYPES:
-                con.execute(load_table_sql(table, seed_dir / f"{table}.csv"))
-        finally:
-            con.close()
-    except (duckdb.Error, OSError) as exc:
-        logger.error("Failed to load seed data from %s: %s", seed_dir, exc)
-        raise RuntimeError(f"Failed to load seed data from {seed_dir}: {exc}") from exc
-    return db_path
-
-
 def open_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
     """Open an existing DuckDB file read-only with external access off and config locked."""
     return duckdb.connect(str(db_path), read_only=True, config=dict(LOCKED_CONFIG))
@@ -70,8 +46,8 @@ def open_snapshot(root: Path) -> tuple[duckdb.DuckDBPyConnection, str]:
         manifest = json.loads(pointer.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise RuntimeError("Cannot read portfolio current.json. Publish a batch first.") from None
-    if not isinstance(manifest, dict) or manifest.get("data_mode") != "portfolio":
-        raise RuntimeError("Invalid portfolio publication mode")
+    if not isinstance(manifest, dict):
+        raise RuntimeError("Invalid portfolio pointer")
     version = manifest.get("data_version")
     if not isinstance(version, str) or not re.fullmatch(r"batch-[a-zA-Z0-9_-]+", version):
         raise RuntimeError("Invalid portfolio version")
@@ -99,17 +75,12 @@ def get_connection() -> duckdb.DuckDBPyConnection:
     """Pin one database until the service process exits."""
     global _connection, _version
     if _connection is None:
-        if settings.data_mode == "portfolio":
-            _connection, _version = open_snapshot(settings.portfolio_dir)
-        else:
-            _connection = open_read_only(build_database())
+        _connection, _version = open_snapshot(settings.portfolio_dir)
     return _connection
 
 
 def snapshot_metadata() -> dict[str, str]:
-    if settings.data_mode == "course":
-        return {}
     get_connection()
     if _version is None:
-        raise RuntimeError("No portfolio version pinned")
-    return {"data_mode": "portfolio", "data_version": _version}
+        raise RuntimeError("No version pinned")
+    return {"data_version": _version}

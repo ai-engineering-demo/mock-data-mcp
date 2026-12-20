@@ -12,7 +12,6 @@ RUN useradd --uid 10001 --no-create-home appuser
 
 # Copy only what runs: tests/, scripts/ and docs/ never enter the image (G6).
 COPY app/ app/
-COPY data/seed/ data/seed/
 
 USER appuser
 
