@@ -23,7 +23,7 @@
 6. Ambiguity, or real output differs from this SPEC → stop and ask.
 7. Do exactly one stage per instruction and stop.
 
-### 0.3 Grading-critical constraints (from the assignments)
+### 0.3 Hard constraints (from the original requirements)
 | # | Constraint | Source |
 | --- | --- | --- |
 | G1 | Exactly 4 MCP tools: `list_tables`, `get_table_schema`, `get_table_sample`, `execute_readonly_query`. | sub §4 |
@@ -192,7 +192,7 @@ Deliverables: image built by `docker compose build`, seed CSVs, data dictionary,
 
 No LLM evaluation in this project.
 
-## 7. Stages (one per instruction; stop after each)
+## 7. Build stages
 | # | Stage | Check | Wait for human? |
 |---|---|---|---|
 | 1 | Setup + verify library API (duckdb, sqlglot, fastapi, mcp) | `verified_facts.md` part A | yes |
@@ -217,9 +217,9 @@ No LLM evaluation in this project.
 ## 9. Out of scope (future work)
 S3/Parquet/Delta, more datasets or scenario generators, auth, caching, metrics endpoints, multiple containers, web UI.
 
-## 10. Single published snapshot (approved target, migration pending)
+## 10. Single published snapshot
 
-### 10.1 Validate and clean (portfolio step 3)
+### 10.1 Validate and clean
 
 Only the local [publisher](scripts/publish_batch.py) writes snapshots. Read immutable [seed CSVs](data/seed/) using the declared column names and types. Track the input content version, transformation revision and source row positions. Never use an LLM or evaluation answers.
 
@@ -227,14 +227,14 @@ Only the local [publisher](scripts/publish_batch.py) writes snapshots. Read immu
 - For identical copies across all fields, keep one and record each excluded position and reason. Two identical copies give one clean line and one excluded copy. For the same ID with conflicting values, isolate the entire group and reject the batch. Reject missing fields, invalid keys, broken references or unreadable inputs. Record the failure without publishing partial data.
 - Keep rejected rows and batch records outside the serving database and image. Record the outcome and reason per batch. Do not log raw rows.
 
-### 10.2 Reconcile and publish (portfolio step 4)
+### 10.2 Reconcile and publish
 
 Join clean sales to products on `product_id`. Group by calendar month of `sale_date` and category. Store the monthly breakdown locally for inspection. As defined in the [dictionary](docs/data_dictionary.md), `net_revenue` is money retained after discounts and refunds, computed as `SUM(quantity * unit_price - discount_amount - refund_amount)` in decimal EUR. This total has no denominator. For line S0001, 3 × €80 − €12 − €0 = €228.
 
 Reconcile each monthly category sum across categories with the direct monthly total from clean sales to the cent. Require one joined row per clean line. Build and close a separate DuckDB version with only `products` and `sales`. Publish by atomically switching the current version reference after all checks pass. An interrupted or rejected load must leave the previous version readable. Reloading identical inputs with the same rules must yield identical sorted rows and totals.
 
-### 10.3 Serve and verify (portfolio step 5)
+### 10.3 Serve and verify
 
 Remove `MOCK_DATA_MODE` and the raw startup path. Run `.venv/bin/python -m scripts.publish_batch` before startup. Resolve `current.json` in the configured publication directory, pin one valid version until restart and mount the pointer and selected database read-only in Compose. Missing or invalid publications must stop startup. Keep §3.6 safeguards, two allowed tables and four tools. Every successful REST and MCP data response including discovery carries the same opaque `data_version`. Omit `data_mode`, file paths and evaluation hints. Migrate the investigator and server together.
 
-Acceptance requires identical REST and MCP results for the same query and version, refusal of writes and external access, and no access to local review files. Verify a successful load, a repeat, a conflicting row and an interrupted publication on isolated inputs. The [investigator](../agentic-data-investigator/SPEC.md) §10 checks version consistency and numerical claims separately.
+Acceptance requires identical REST and MCP results for the same query and version, refusal of writes and external access, and no access to local review files. Verify a successful load, a repeat, a conflicting row and an interrupted publication on isolated inputs. The [investigator](https://github.com/ai-engineering-demo/agentic-data-investigator/blob/main/SPEC.md) §10 checks version consistency and numerical claims separately.

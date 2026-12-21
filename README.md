@@ -1,10 +1,10 @@
 # Mock Data Platform (mock-data-mcp)
 
-> **Former name:** until 2026-12-17 this folder was `final-sub`, and its client project [`agentic-data-investigator`](../agentic-data-investigator/README.md) was `final-main`. Older records keep the old names.
+> A small data platform: it validates raw sales CSVs, publishes reconciled and versioned DuckDB batches, and serves exactly one version read-only over MCP and REST to the AI agents of [agentic-data-investigator](https://github.com/ai-engineering-demo/agentic-data-investigator).
 
 ## Purpose
 
-**What:** one Docker container that serves a small, fixed, synthetic e-commerce dataset (two tables, `products` and `sales`) through a read-only REST API and an MCP server. **Why:** the `agentic-data-investigator` project needs a data service it can investigate, without real data, credentials or a VPN. **Impact:** `agentic-data-investigator` reads the data only through the 4 MCP tools; the REST API is for smoke tests and manual debugging.
+**What:** a batch pipeline plus one Docker container for a small, synthetic e-commerce dataset (two tables, `products` and `sales`). **Why:** an AI agent that investigates revenue needs clean, versioned data it cannot change, without real data, credentials or a VPN. **Impact:** the agents read the data only through 4 read-only MCP tools, and every answer carries the `data_version` it came from; the REST API is for smoke tests and manual debugging.
 
 Terms: **MCP** (Model Context Protocol) is a standard way for a program to list and call "tools" on a server. **Streamable HTTP** is the MCP transport that runs over normal HTTP. **DuckDB** is an embedded SQL database (no separate database server).
 
@@ -16,6 +16,36 @@ Flow, in order:
 4. The result, or a structured error, is returned and one log line is written.
 
 The meaning of every table and column, and the revenue formulas, are in the [data dictionary](docs/data_dictionary.md). The design is in [SPEC.md](SPEC.md); verified library and container behavior is in [docs/verified_facts.md](docs/verified_facts.md).
+
+## Pipeline at a glance
+
+Follow the numbers: only the batch job (1–3) writes data; the container (4–5) only reads the version that `current.json` names.
+
+```mermaid
+flowchart LR
+    S[("Source CSVs<br/>products · sales<br/>never modified")] -->|1. validate| V["validate_batch<br/>types · keys · references<br/>duplicates"]
+    V -->|rejected| X["manifest.json lists the errors<br/>last good version kept"]
+    V -->|2. validated| P["publish_batch<br/>DuckDB + monthly_revenue.csv<br/>totals reconciled to the cent"]
+    P -->|3. atomic switch| C["current.json<br/>data_version"]
+    C -->|4. read-only mount| D["Container: FastAPI + MCP<br/>SQL guard · row and time limits"]
+    D -->|5. MCP tools| A["agentic-data-investigator<br/>Lead · Analyst · Critic"]
+    D -->|REST| R["curl / smoke tests"]
+
+    classDef data fill:#e8f1fd,stroke:#257de0,color:#0b2540
+    classDef serve fill:#eef6ee,stroke:#3c8c3c,color:#0f2e0f
+    class S,V,X,P,C data
+    class D,R,A serve
+```
+
+**Why the validation step matters.** In the source `sales.csv`, lines 111 and 112 are identical copies of order line `S0110` (4 × €60.00). Validation keeps one copy and records the other in `excluded.json`:
+
+| Data | October order lines | October net revenue |
+| --- | --- | --- |
+| Source CSV, every line summed | 151 | €9,884.40 |
+| Published batch | 150 | €9,644.40 |
+| Difference: the excluded copy | 1 | €240.00 |
+
+Net revenue = `SUM(quantity * unit_price - discount_amount - refund_amount)`. The sections below run each numbered step and show its output.
 
 ## Prerequisites
 
@@ -30,6 +60,70 @@ No API key, LLM or VPN is needed. Building the image and installing packages dow
 python3.14 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 ```
+
+## 1. Validate and clean a batch
+
+From the repository root, run the [local validator](scripts/validate_batch.py) with the development environment. The source CSVs are never modified.
+
+```bash
+.venv/bin/python -m scripts.validate_batch
+.venv/bin/python -m pytest tests/test_validate_batch.py -q
+```
+
+By default the job reads [data/seed](data/seed/). Use `--source DIR` for an isolated pair of CSVs. It checks the [declared columns and types](app/schema.py), product keys and references. Each invocation creates a separate directory under `outputs/portfolio/` and prints the outcome and manifest path.
+
+- **validated** (exit 0) stages `products.csv` and `sales.csv` for later processing. In the seed, lines 111 and 112 are identical copies of order line `S0110`. Keeping line 111 leaves 289 − 1 = **288 sales rows**, excluding the header.
+- **rejected** (exit 1) produces no clean CSVs. Conflicting versions of a sale ID are excluded together. Duplicate product keys, missing products and invalid files also reject the batch.
+
+Open `manifest.json` for the status, input hashes, transformation revision, errors and original line numbers in output order. Inspect `excluded.json` locally for row values and reasons, such as `identical_sale_copy` on line 112. These files stay outside the serving database. Only a final `validated` manifest marks a batch ready for the next step.
+
+## 2–3. Publish monthly revenue
+
+The [publisher](scripts/publish_batch.py) validates a fresh batch before publication. Use `--source DIR` for isolated CSVs.
+
+```bash
+.venv/bin/python -m scripts.publish_batch
+.venv/bin/python -m pytest tests/test_publish_batch.py -q
+```
+
+The command prints `published` and the batch directory on success. Open its `monthly_revenue.csv` to inspect one row per calendar month and category.
+
+| Column | Meaning and calculation | Denominator | Example |
+| --- | --- | --- | --- |
+| `sale_month` | Year and month of the sale, `strftime(sale_date, '%Y-%m')` | None | `2026-10` |
+| `category` | Product group, `products.category` matched on `product_id` | None | `Electronics` |
+| `net_revenue` | EUR retained after discounts and refunds, `SUM(quantity * unit_price - discount_amount - refund_amount)` within that month and category | None, a total | `2684.25` |
+
+DuckDB checks that each clean line matches exactly one product. Category totals must equal the direct monthly sum from clean sales to the cent. For October, €2,684.25 + €2,811.75 + €2,557.40 + €1,591.00 = **€9,644.40**. November totals **€8,065.35**.
+
+The closed `portfolio.duckdb` holds only products and sales. After reconciliation, a single rename replaces `outputs/portfolio/current.json`. Its `data_version` names the active directory. Repeating the same inputs creates a new directory with identical sorted data and totals. Earlier directories stay readable.
+
+If publication fails, inspect `manifest.json` for input errors or `failure.json` for build and switch errors. An interruption before the rename leaves the last selection intact. A directory alone never proves publication. The batch history in `publication.json` may be missing after an interruption or write warning. Use `current.json` to determine the active version.
+
+## 4–5. Serve one read-only version
+
+After publication choose one startup method. For local Python, `PORTFOLIO_DIR` defaults to `outputs/portfolio`.
+
+```bash
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+[Compose](docker-compose.yml) includes [read-only mounts](docker-compose.portfolio.yml) for the pointer and database. Recreate the container after publication.
+
+```bash
+PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
+export PORTFOLIO_VERSION && docker compose up -d --build --force-recreate
+```
+
+The [database loader](app/db.py) pins one version until restart. A missing pointer, unreadable file or invalid table schema stops startup. [MCP](http://127.0.0.1:8000/mcp) and REST share the same four operations and read-only permissions. In another terminal, inspect the table list and look for duplicated sale IDs.
+
+```bash
+curl -s http://127.0.0.1:8000/tables
+curl -s http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
+  -d '{"sql":"SELECT sale_id FROM sales GROUP BY sale_id HAVING COUNT(*) > 1"}'
+```
+
+For the clean seed batch the second query returns `rows: []`. Every successful data response includes `data_version`, the batch ID pinned at startup, for example `batch-_arur0l_`. Restart the local process after publication.
 
 ## Start and stop
 
@@ -214,70 +308,6 @@ From the project root, run [export_charts.py](scripts/export_charts.py) with the
 ```
 
 Open the two SVGs in `outputs/run_charts/`. `01-order-line.svg` shows how to calculate net revenue for one sale. `02-s1-s7.svg` compares all categories (S1) with Sports (S7) after counting identical lines once. Bars show the effect on net revenue. For example, €42.25 less in Sports discounts adds €42.25 to net revenue.
-
-## Portfolio step 3 · Validate and clean a batch
-
-From the repository root, run the [local validator](scripts/validate_batch.py) with the development environment. The course service continues to use the original CSVs.
-
-```bash
-.venv/bin/python -m scripts.validate_batch
-.venv/bin/python -m pytest tests/test_validate_batch.py -q
-```
-
-By default the job reads [data/seed](data/seed/). Use `--source DIR` for an isolated pair of CSVs. It checks the [declared columns and types](app/schema.py), product keys and references. Each invocation creates a separate directory under `outputs/portfolio/` and prints the outcome and manifest path.
-
-- **validated** (exit 0) stages `products.csv` and `sales.csv` for later processing. In the seed, lines 111 and 112 are identical copies of order line `S0110`. Keeping line 111 leaves 289 − 1 = **288 sales rows**, excluding the header.
-- **rejected** (exit 1) produces no clean CSVs. Conflicting versions of a sale ID are excluded together. Duplicate product keys, missing products and invalid files also reject the batch.
-
-Open `manifest.json` for the status, input hashes, transformation revision, errors and original line numbers in output order. Inspect `excluded.json` locally for row values and reasons, such as `identical_sale_copy` on line 112. These files stay outside the serving database. Only a final `validated` manifest marks a batch ready for the next step.
-
-## Portfolio step 4 · Publish monthly revenue
-
-The [publisher](scripts/publish_batch.py) validates a fresh batch before publication. Use `--source DIR` for isolated CSVs.
-
-```bash
-.venv/bin/python -m scripts.publish_batch
-.venv/bin/python -m pytest tests/test_publish_batch.py -q
-```
-
-The command prints `published` and the batch directory on success. Open its `monthly_revenue.csv` to inspect one row per calendar month and category.
-
-| Column | Meaning and calculation | Denominator | Example |
-| --- | --- | --- | --- |
-| `sale_month` | Year and month of the sale, `strftime(sale_date, '%Y-%m')` | None | `2026-10` |
-| `category` | Product group, `products.category` matched on `product_id` | None | `Electronics` |
-| `net_revenue` | EUR retained after discounts and refunds, `SUM(quantity * unit_price - discount_amount - refund_amount)` within that month and category | None, a total | `2684.25` |
-
-DuckDB checks that each clean line matches exactly one product. Category totals must equal the direct monthly sum from clean sales to the cent. For October, €2,684.25 + €2,811.75 + €2,557.40 + €1,591.00 = **€9,644.40**. November totals **€8,065.35**.
-
-The closed `portfolio.duckdb` holds only products and sales. After reconciliation, a single rename replaces `outputs/portfolio/current.json`. Its `data_version` names the active directory. Repeating the same inputs creates a new directory with identical sorted data and totals. Earlier directories stay readable.
-
-If publication fails, inspect `manifest.json` for input errors or `failure.json` for build and switch errors. An interruption before the rename leaves the last selection intact. A directory alone never proves publication. The batch history in `publication.json` may be missing after an interruption or write warning. Use `current.json` to determine the active version.
-
-## Portfolio step 5 · Serve one read-only version
-
-After publication choose one startup method. For local Python, `PORTFOLIO_DIR` defaults to `outputs/portfolio`.
-
-```bash
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-[Compose](docker-compose.yml) includes [read-only mounts](docker-compose.portfolio.yml) for the pointer and database. Recreate the container after publication.
-
-```bash
-PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
-export PORTFOLIO_VERSION && docker compose up -d --build --force-recreate
-```
-
-The [database loader](app/db.py) pins one version until restart. A missing pointer, unreadable file or invalid table schema stops startup. [MCP](http://127.0.0.1:8000/mcp) and REST share the same four operations and read-only permissions. In another terminal, inspect the table list and look for duplicated sale IDs.
-
-```bash
-curl -s http://127.0.0.1:8000/tables
-curl -s http://127.0.0.1:8000/query -H 'Content-Type: application/json' \
-  -d '{"sql":"SELECT sale_id FROM sales GROUP BY sale_id HAVING COUNT(*) > 1"}'
-```
-
-For the clean seed batch the second query returns `rows: []`. Every successful data response includes `data_version`, the batch ID pinned at startup, for example `batch-_arur0l_`. Restart the local process after publication.
 
 ## Tests
 
