@@ -1,5 +1,7 @@
 # Mock Data Platform (mock-data-mcp)
 
+[![Offline tests](https://github.com/ai-engineering-demo/mock-data-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/ai-engineering-demo/mock-data-mcp/actions/workflows/tests.yml)
+
 > A small data platform: it validates raw sales CSVs, publishes reconciled and versioned DuckDB batches, and serves exactly one version read-only over MCP and REST to the AI agents of [agentic-data-investigator](https://github.com/ai-engineering-demo/agentic-data-investigator).
 
 ## Purpose
