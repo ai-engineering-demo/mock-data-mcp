@@ -2,7 +2,7 @@
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
 > Goal: one Docker container that serves a small, fixed synthetic e-commerce dataset through a read-only REST API and an MCP server (Streamable HTTP), so that agentic-data-investigator can investigate it. If requirements conflict, stop and ask the author.
-> Section 10 governs the single published-snapshot workflow and supersedes conflicting baseline requirements. Historical behavior is archived at Git tag `course-final`.
+> A local batch job cleans the raw CSVs and publishes one DuckDB snapshot; the service reads only that snapshot. The submitted course version is archived at Git tag `course-final`.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
@@ -11,7 +11,7 @@
 1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. This project needs **no** secrets and **no** LLM key; if you think one is needed, stop and ask.
 2. This project must run without VPN or internet access at runtime. Do not add any network call to outside services.
 3. Cost control: this project makes no LLM calls. Do not add any.
-4. Generated outputs (DuckDB file, logs, caches) are git-ignored. The seed CSV files are committed.
+4. Generated outputs (published batches in `outputs/portfolio/`, logs, caches) are git-ignored. The seed CSV files are committed.
 5. **Unexpected library behavior = stop and report, never loop.** If a library behaves differently from `docs/verified_facts.md`, stop after the first occurrence and report: exact error, command, stage, and what you verified is **not** the cause. The human decides the next step.
 
 ### 0.2 Anti-hallucination
@@ -30,7 +30,7 @@
 | G2 | MCP transport Streamable HTTP; app listens on `0.0.0.0:${MOCK_PORT}` inside the container; compose publishes `127.0.0.1:${MOCK_PORT}` only. |
 | G3 | MCP tools and REST routes call the same `data_service`; MCP never calls REST over HTTP. |
 | G4 | Only read-only queries on `products` and `sales`. Enforced by SQL validation **and** DuckDB settings. |
-| G5 | Results are real DuckDB results from the published snapshot built from the committed seed CSVs (§10). No hard-coded answers (MAC-02). |
+| G5 | Results are real DuckDB results from the published snapshot built from the committed seed CSVs (§3.4). No hard-coded answers (MAC-02). |
 | G6 | No expected answers, ground truth or seeded-issue hints anywhere in this project's image, DB, tools or data dictionary. |
 | G7 | Runs without LLM credentials and without VPN (MAC-01). |
 | G8 | No extra containers, no auth system, no caching. |
@@ -44,6 +44,7 @@ mock-data-mcp/
 ├── requirements-dev.txt      # -r requirements.txt + test/fixture tools (host only)
 ├── .env.example  .gitignore  .dockerignore
 ├── Dockerfile  docker-compose.yml
+├── docker-compose.portfolio.yml  # read-only mounts of the pointer and the selected database
 ├── docs/
 │   ├── data_dictionary.md    # semantics only, no seeded issues
 │   └── verified_facts.md     # part A (library API), part B (spike results)
@@ -52,19 +53,26 @@ mock-data-mcp/
 │   └── sales.csv
 ├── scripts/
 │   ├── generate_fixture.py   # deterministic, fixed seed; run once, output committed
+│   ├── validate_batch.py     # check and clean the raw CSVs into a batch directory
+│   ├── publish_batch.py      # validate, build, reconcile and publish one snapshot
+│   ├── export_charts.py      # README charts
 │   ├── spike_mcp.py          # stage 2 only
 │   └── mcp_client_check.py   # standalone MCP client used for MAC-04
 ├── app/
 │   ├── __init__.py
 │   ├── config.py             # env settings
+│   ├── schema.py             # column names and types of both tables
 │   ├── db.py                 # open published DuckDB read-only
 │   ├── sql_guard.py          # parse + allow/deny rules
 │   ├── data_service.py       # the 4 operations, limits, structured results/errors
 │   ├── rest.py               # FastAPI routes -> data_service
 │   ├── mcp_server.py         # MCP tools -> data_service
 │   └── main.py               # one ASGI app serving REST + MCP
+├── outputs/portfolio/        # batches and current.json, written by publish_batch.py (git-ignored)
 └── tests/
     ├── test_fixture.py       # fixture properties (see §3.4)
+    ├── test_validate_batch.py  test_publish_batch.py
+    ├── test_portfolio_service.py  # refuses startup without a valid snapshot
     ├── test_sql_guard.py
     ├── test_data_service.py
     ├── test_rest.py
@@ -72,7 +80,7 @@ mock-data-mcp/
 ```
 
 Do **not** create: an expected-answers file (it lives in `agentic-data-investigator/eval/`), a separate API doc (README covers it), any web UI, any auth module.
-`.dockerignore` must exclude `tests/`, `scripts/spike_mcp.py`, `scripts/generate_fixture.py` (it shows how the data was built; G6), `.env`, `.venv/`, `.git/`.
+`.dockerignore` must exclude `data/` and `outputs/` (raw inputs, excluded rows and batch records; the database is mounted, not copied), `tests/`, `scripts/spike_mcp.py`, `scripts/generate_fixture.py` (it shows how the data was built; G6), `.env`, `.venv/`, `.git/`.
 
 ## 2. Configuration
 
@@ -83,8 +91,10 @@ MAX_ROWS=500
 SAMPLE_MAX_ROWS=20
 QUERY_TIMEOUT_S=5
 LOG_LEVEL=INFO
+# Local Python server only. Compose sets the container path.
+PORTFOLIO_DIR=outputs/portfolio
 ```
-`config.py`: read env once, validate types and ranges (port 1024–65535, positive ints), fail with a clear message. No other module reads env directly.
+`config.py`: read env once, validate types and ranges (port 1024–65535, positive ints), fail with a clear message. No other module reads env directly. `PORTFOLIO_DIR` is the publication directory. Compose also needs `PORTFOLIO_VERSION`, the batch named in `current.json`, to mount that database.
 
 `requirements.txt`: only what the running service imports, pinned after stage 1: `duckdb`, `sqlglot`, `fastapi`, `uvicorn`, `mcp` (official Python SDK). The Docker image installs only this file. `requirements-dev.txt`: `-r requirements.txt` plus `pandas` (fixture generator and tests), `pytest`, `httpx`; installed in the host `.venv`, where tests run (the image has no `tests/`). Python 3.14. Add nothing else without asking.
 
@@ -96,7 +106,7 @@ LOG_LEVEL=INFO
 | --- | --- | --- |
 | RAG / fine-tuning / long context / LLM | No | This is data infrastructure, not an AI component. |
 | Tools | Yes: 4 MCP tools | agentic-data-investigator must reach data only through MCP. |
-| Database | DuckDB from CSV | Embedded, no server, SQL over small analytical data, mimics Parquet-style analytics. |
+| Database | DuckDB snapshot published from CSV | Embedded, no server, SQL over small analytical data, mimics Parquet-style analytics. |
 | SQL validation | sqlglot | Real parser instead of string prefix checks. |
 | REST | FastAPI | Smoke tests and debugging; small and common. |
 | MCP | Official `mcp` Python SDK, Streamable HTTP | Standard implementation; transport per D1. |
@@ -110,6 +120,15 @@ LOG_LEVEL=INFO
 | A5 | sqlglot DuckDB dialect exposes statement type, table references and function calls. | 1 | Stop and ask. |
 
 ### 3.1 Data flow
+
+Before startup, on the host:
+
+```text
+data/seed/*.csv ──▶ validate_batch.py ──▶ publish_batch.py ──▶ outputs/portfolio/<batch>/portfolio.duckdb
+                    (clean or reject)     (build, reconcile)   outputs/portfolio/current.json ──▶ <batch>
+```
+
+While serving:
 
 ```text
 client ──HTTP──▶ main.py (one ASGI app, uvicorn, 0.0.0.0:MOCK_PORT)
@@ -142,7 +161,22 @@ Not applicable. Note for agentic-data-investigator: tool descriptions and result
 - No other duplicate `sale_id`, no nulls.
 - Contrast category (a second, different driver, so that "discounts" is not the correct explanation for every "why" question): exactly one category loses 25–40% of its November `quantity` (fewer order lines) and keeps the October discount rule. For it, without the duplicate: `Δdiscount` ≤ 0 and the gross decline is ≥ 80% of its net decline. Each of the other three categories: net revenue declines, `|Δquantity|` ≤ 10% of October, and its discount increase is ≥ 60% of its net decline.
 
-**`db.py`** opens the pinned database read-only under §10.3. Disable external access and lock configuration before sharing one connection. Fail startup with a clear error if loading fails.
+**`scripts/validate_batch.py`** reads the raw [seed CSVs](data/seed/), which are never changed, and writes clean copies into a new batch directory. One `sales` row is one order line, keyed by `sale_id`; an order can have many lines.
+- Require the declared columns in order, valid types, no missing values, nonempty keys, one product per `product_id` and an existing product for each sale.
+- Identical copies of a sale: keep one and exclude the others. Two identical copies give one clean line and one excluded copy.
+- The same `sale_id` with different values: exclude the whole group and reject the batch. Any other invalid row, or an unreadable input, also rejects the batch.
+- Record each excluded row with its source line and reason in `excluded.json`, and the status, errors, input SHA-256 hashes, transformation revision and source lines in `manifest.json`. These files stay outside the serving database and the image (G6). Never log raw rows.
+
+**`scripts/publish_batch.py`** is the only writer of snapshots. Run `.venv/bin/python -m scripts.publish_batch` before startup. It never uses an LLM or evaluation answers.
+1. Validate a new batch with `validate_batch.py`. A rejected batch stops here.
+2. Build and close `portfolio.duckdb` with only `products` and `sales`, then reopen it read-only.
+3. Join sales to products on `product_id`; each clean line must give exactly one joined row. Compute `net_revenue`, the money kept after discounts and refunds ([dictionary](docs/data_dictionary.md)), per calendar month of `sale_date` and category: `SUM(quantity * unit_price - discount_amount - refund_amount)` in decimal EUR. For line S0001, 3 × €80 − €12 − €0 = €228.
+4. For each month, the sum over categories must equal the total computed directly from sales, to the cent. Save the breakdown in `monthly_revenue.csv` for inspection.
+5. Publish by atomically replacing `current.json`, which names the batch.
+
+A rejected, failed or interrupted load leaves the previous version readable. After validation, a build, reconciliation or publish error is recorded in `failure.json` and a success in `publication.json`; a process killed midway writes neither. Loading the same inputs again with the same rules gives a new batch ID with identical sorted rows and totals.
+
+**`db.py`** resolves `current.json` once at startup and pins that version until restart. It opens the database read-only, with external access disabled and configuration locked, and shares one connection. A missing or invalid publication (pointer, version, database, tables or columns) stops startup with a clear error; there is no fallback to the raw CSVs.
 
 **`sql_guard.py`**: `validate(sql: str) -> GuardResult(ok, code, message)`. Rules:
 - Exactly one statement; empty or multiple → `MULTIPLE_OR_EMPTY`.
@@ -152,13 +186,13 @@ Not applicable. Note for agentic-data-investigator: tool descriptions and result
 - Parse error → `PARSE_ERROR` with the parser message.
 
 **`data_service.py`**: four functions returning plain dicts:
-- Success: `{"ok": true, "columns": [...], "rows": [[...]], "row_count": int, "truncated": bool}` (schema returns `{"ok": true, "table", "description", "columns": [{"name","type","description"}], "row_count"}`; list returns `{"ok": true, "tables": [{"name","description"}]}`).
+- Success: `{"ok": true, "columns": [...], "rows": [[...]], "row_count": int, "truncated": bool}` (schema returns `{"ok": true, "table", "description", "columns": [{"name","type","description"}], "row_count"}`; list returns `{"ok": true, "tables": [{"name","description"}]}`). Every success, discovery included, also carries `data_version`: the ID of the pinned batch, opaque to clients and the same over REST and MCP. No response contains file paths or evaluation hints.
 - Failure: `{"ok": false, "error": {"code": str, "message": str}}`. Never raises to callers.
 - Error codes besides the `sql_guard` codes: `INVALID_ARGUMENT` (wrong argument type or range, e.g. sample `limit` outside `1..SAMPLE_MAX_ROWS`), `QUERY_TIMEOUT` (stopped after `QUERY_TIMEOUT_S`), `QUERY_ERROR` (any other DuckDB error), `INTERNAL_ERROR` (any other exception). Unknown table in schema/sample → `TABLE_NOT_ALLOWED`.
 - Query execution wraps the validated SQL as `SELECT * FROM (<sql>) AS q LIMIT MAX_ROWS+1` to detect truncation; returns at most `MAX_ROWS` rows. Timeout per A4. Values JSON-safe (dates as ISO strings, decimals as float).
 - Table and column descriptions, including the revenue formulas, come from `data_dictionary.md` content kept in a small Python dict (single source: the dict; the markdown is generated or kept in sync by a test). Both `list_tables` and `get_table_schema` return the table description, so an agent sees the revenue formulas whichever tool it calls first.
 
-**`rest.py`**: `GET /health` (readiness), `GET /tables` (`list_tables`), `GET /tables/{table}/schema` (`get_table_schema`), `GET /tables/{table}/sample?limit=n` (`get_table_sample`), `POST /query` (`execute_readonly_query`). HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
+**`rest.py`**: `GET /health` (readiness, no `data_version`), `GET /tables` (`list_tables`), `GET /tables/{table}/schema` (`get_table_schema`), `GET /tables/{table}/sample?limit=n` (`get_table_sample`), `POST /query` (`execute_readonly_query`). HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
 
 **`mcp_server.py`**: 4 tools with typed arguments and LLM-readable descriptions (what it does, limits, one example). Arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `execute_readonly_query(sql: str)`. Return the `data_service` dict unchanged. Annotate every tool `-> dict[str, Any]` so the dict arrives as `structured_content` (bare `-> dict` gives none; verified_facts B.5).
 
@@ -180,17 +214,19 @@ One log line per request/tool call: interface (rest/mcp), route or tool, status 
 None. Tool descriptions in `mcp_server.py` are the only text an LLM will read; keep each under 80 words.
 
 ## 5. Outputs and reproducibility
-Deliverables: image built by `docker compose build`, seed CSVs, data dictionary, README, tests. Reproducibility: fixed seed, committed CSV, DB built before startup from versioned inputs. `README` records Python and package versions. No known non-determinism.
+Deliverables: image built by `docker compose build`, seed CSVs, batch publisher, data dictionary, README, tests. Reproducibility: fixed seed, committed CSV, DB built before startup from versioned inputs. `README` records Python and package versions. Batch IDs are random; rows and totals are not.
 
 ## 6. Evaluation
 | Metric | Source | Why |
 | --- | --- | --- |
 | Fixture properties hold (including the contrast category) | `tests/test_fixture.py` | agentic-data-investigator's scenarios depend on them (MAC-02). |
-| REST and MCP return identical results for the same query | `tests/test_mcp.py` | Proves G3. |
+| REST and MCP return identical results, `data_version` included, for the same query and version | `tests/test_mcp.py` | Proves G3. |
+| A good load publishes; a repeat gives identical rows and totals; a conflicting row or an interrupted publication keeps the previous version (isolated inputs) | `tests/test_validate_batch.py`, `tests/test_publish_batch.py` | Only checked data is served. |
+| Startup refused without a valid publication | `tests/test_portfolio_service.py` | No fallback to raw data. |
 | All negative cases rejected | `tests/test_sql_guard.py`, `tests/test_data_service.py` | Proves G4 (MAC-05). |
 | Container smoke check passes | `scripts/mcp_client_check.py` against the running container | MAC-01, MAC-04. |
 
-No LLM evaluation in this project.
+No LLM evaluation in this project. The [investigator](https://github.com/ai-engineering-demo/agentic-data-investigator/blob/main/SPEC.md) §3.5 and §3.9 check version consistency and numerical claims separately.
 
 ## 7. Build stages
 | # | Stage | Check | Wait for human? |
@@ -204,7 +240,7 @@ No LLM evaluation in this project.
 | 7 | README + final check | §8 checklist | yes |
 
 ## 8. Acceptance criteria
-- [ ] MAC-01 `docker compose up -d` → `/health` ready, no credentials.
+- [ ] MAC-01 after a batch is published and `PORTFOLIO_VERSION` is set, `docker compose up -d` → `/health` ready, no credentials.
 - [ ] MAC-02 restart gives identical data; fixture tests pass.
 - [ ] MAC-03 REST smoke tests pass.
 - [ ] MAC-04 `mcp_client_check.py` lists exactly 4 tools and runs an aggregate query with real rows.
@@ -216,25 +252,3 @@ No LLM evaluation in this project.
 
 ## 9. Out of scope (future work)
 S3/Parquet/Delta, more datasets or scenario generators, auth, caching, metrics endpoints, multiple containers, web UI.
-
-## 10. Single published snapshot
-
-### 10.1 Validate and clean
-
-Only the local [publisher](scripts/publish_batch.py) writes snapshots. Read immutable [seed CSVs](data/seed/) using the declared column names and types. Track the input content version, transformation revision and source row positions. Never use an LLM or evaluation answers.
-
-- Require all declared fields, valid types, nonempty keys, one product per `product_id` and an existing product for each sale. A sale represents one order line, keyed by `sale_id`. An order can have many lines.
-- For identical copies across all fields, keep one and record each excluded position and reason. Two identical copies give one clean line and one excluded copy. For the same ID with conflicting values, isolate the entire group and reject the batch. Reject missing fields, invalid keys, broken references or unreadable inputs. Record the failure without publishing partial data.
-- Keep rejected rows and batch records outside the serving database and image. Record the outcome and reason per batch. Do not log raw rows.
-
-### 10.2 Reconcile and publish
-
-Join clean sales to products on `product_id`. Group by calendar month of `sale_date` and category. Store the monthly breakdown locally for inspection. As defined in the [dictionary](docs/data_dictionary.md), `net_revenue` is money retained after discounts and refunds, computed as `SUM(quantity * unit_price - discount_amount - refund_amount)` in decimal EUR. This total has no denominator. For line S0001, 3 × €80 − €12 − €0 = €228.
-
-Reconcile each monthly category sum across categories with the direct monthly total from clean sales to the cent. Require one joined row per clean line. Build and close a separate DuckDB version with only `products` and `sales`. Publish by atomically switching the current version reference after all checks pass. An interrupted or rejected load must leave the previous version readable. Reloading identical inputs with the same rules must yield identical sorted rows and totals.
-
-### 10.3 Serve and verify
-
-Remove `MOCK_DATA_MODE` and the raw startup path. Run `.venv/bin/python -m scripts.publish_batch` before startup. Resolve `current.json` in the configured publication directory, pin one valid version until restart and mount the pointer and selected database read-only in Compose. Missing or invalid publications must stop startup. Keep §3.6 safeguards, two allowed tables and four tools. Every successful REST and MCP data response including discovery carries the same opaque `data_version`. Omit `data_mode`, file paths and evaluation hints. Migrate the investigator and server together.
-
-Acceptance requires identical REST and MCP results for the same query and version, refusal of writes and external access, and no access to local review files. Verify a successful load, a repeat, a conflicting row and an interrupted publication on isolated inputs. The [investigator](https://github.com/ai-engineering-demo/agentic-data-investigator/blob/main/SPEC.md) §3.5 and §3.9 check version consistency and numerical claims separately.
