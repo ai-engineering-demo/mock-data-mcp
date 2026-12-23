@@ -23,17 +23,17 @@
 6. Ambiguity, or real output differs from this SPEC → stop and ask.
 7. Do exactly one stage per instruction and stop.
 
-### 0.3 Hard constraints (from the original requirements)
-| # | Constraint | Source |
-| --- | --- | --- |
-| G1 | Exactly 4 MCP tools: `list_tables`, `get_table_schema`, `get_table_sample`, `execute_readonly_query`. | sub §4 |
-| G2 | MCP transport Streamable HTTP; app listens on `0.0.0.0:${MOCK_PORT}` inside the container; compose publishes `127.0.0.1:${MOCK_PORT}` only. | root D1 |
-| G3 | MCP tools and REST routes call the same `data_service`; MCP never calls REST over HTTP. | sub §2 |
-| G4 | Only read-only queries on `products` and `sales`. Enforced by SQL validation **and** DuckDB settings. | sub §5 |
-| G5 | Results are real DuckDB results from the committed seed CSV. No hard-coded answers. | sub §1, MAC-02 |
-| G6 | No expected answers, ground truth or seeded-issue hints anywhere in this project's image, DB, tools or data dictionary. | root D3 |
-| G7 | Runs without LLM credentials and without VPN. | MAC-01 |
-| G8 | No extra containers, no auth system, no caching. | sub §5–6 |
+### 0.3 Hard constraints
+| # | Constraint |
+| --- | --- |
+| G1 | Exactly 4 MCP tools: `list_tables`, `get_table_schema`, `get_table_sample`, `execute_readonly_query`. |
+| G2 | MCP transport Streamable HTTP; app listens on `0.0.0.0:${MOCK_PORT}` inside the container; compose publishes `127.0.0.1:${MOCK_PORT}` only. |
+| G3 | MCP tools and REST routes call the same `data_service`; MCP never calls REST over HTTP. |
+| G4 | Only read-only queries on `products` and `sales`. Enforced by SQL validation **and** DuckDB settings. |
+| G5 | Results are real DuckDB results from the published snapshot built from the committed seed CSVs (§10). No hard-coded answers (MAC-02). |
+| G6 | No expected answers, ground truth or seeded-issue hints anywhere in this project's image, DB, tools or data dictionary. |
+| G7 | Runs without LLM credentials and without VPN (MAC-01). |
+| G8 | No extra containers, no auth system, no caching. |
 
 ## 1. Repository structure
 
@@ -95,7 +95,7 @@ LOG_LEVEL=INFO
 | Topic | Decision | Why |
 | --- | --- | --- |
 | RAG / fine-tuning / long context / LLM | No | This is data infrastructure, not an AI component. |
-| Tools | Yes: 4 MCP tools | agentic-data-investigator must reach data through MCP (root D2). |
+| Tools | Yes: 4 MCP tools | agentic-data-investigator must reach data only through MCP. |
 | Database | DuckDB from CSV | Embedded, no server, SQL over small analytical data, mimics Parquet-style analytics. |
 | SQL validation | sqlglot | Real parser instead of string prefix checks. |
 | REST | FastAPI | Smoke tests and debugging; small and common. |
@@ -158,7 +158,7 @@ Not applicable. Note for agentic-data-investigator: tool descriptions and result
 - Query execution wraps the validated SQL as `SELECT * FROM (<sql>) AS q LIMIT MAX_ROWS+1` to detect truncation; returns at most `MAX_ROWS` rows. Timeout per A4. Values JSON-safe (dates as ISO strings, decimals as float).
 - Table and column descriptions, including the revenue formulas, come from `data_dictionary.md` content kept in a small Python dict (single source: the dict; the markdown is generated or kept in sync by a test). Both `list_tables` and `get_table_schema` return the table description, so an agent sees the revenue formulas whichever tool it calls first.
 
-**`rest.py`**: routes per sub §4; HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
+**`rest.py`**: `GET /health` (readiness), `GET /tables` (`list_tables`), `GET /tables/{table}/schema` (`get_table_schema`), `GET /tables/{table}/sample?limit=n` (`get_table_sample`), `POST /query` (`execute_readonly_query`). HTTP 200 with `ok:false` body for validation errors (400 for malformed request bodies, 404 for unknown table on schema/sample).
 
 **`mcp_server.py`**: 4 tools with typed arguments and LLM-readable descriptions (what it does, limits, one example). Arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `execute_readonly_query(sql: str)`. Return the `data_service` dict unchanged. Annotate every tool `-> dict[str, Any]` so the dict arrives as `structured_content` (bare `-> dict` gives none; verified_facts B.5).
 

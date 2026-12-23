@@ -1,4 +1,4 @@
-"""FastAPI routes that call data_service (SPEC 3.4 rest.py, assignment section 4)."""
+"""FastAPI routes that call data_service (SPEC 3.4 rest.py)."""
 
 import logging
 from time import perf_counter
